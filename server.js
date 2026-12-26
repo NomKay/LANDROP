@@ -166,12 +166,6 @@ const server = http.createServer((req, res) => {
   const parsedUrl = new URL(req.url || '/', `http://localhost:${PORT}`);
   const urlPath = parsedUrl.pathname;
 
-  // Di Vercel pakai WebRTC: WebSocket antar instance tidak saling terhubung
-  if (process.env.VERCEL && urlPath.startsWith('/api/')) {
-    const handler = urlPath === '/api/radar' ? require('./api/radar.js') : require('./api/ip.js');
-    return handler(req, res);
-  }
-
   if ((urlPath === '/api/info' || urlPath === '/api/ip') && req.method === 'GET') {
     const clientIp = getClientIp(req);
     res.writeHead(200, {
@@ -181,6 +175,7 @@ const server = http.createServer((req, res) => {
     res.end(
       JSON.stringify({
         mode: 'node',
+        platform: process.env.VERCEL ? 'vercel' : 'node',
         wsSupported: true,
         clientIp,
         serverIps: getLocalLanIps(),
