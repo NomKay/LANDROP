@@ -1760,7 +1760,8 @@
                 state.myDevice = savedName;
                 sendWs({ type: 'update_name', name: savedName });
               } else {
-                state.myDevice = msg.device;
+                state.myDevice = detectedDevice.name;
+                sendWs({ type: 'update_name', name: state.myDevice });
               }
               myDeviceDisplay.textContent = state.myDevice;
               showIdentity('');
@@ -2373,7 +2374,35 @@
       });
 
       // ================= BOOT: AUTO-DETECT MODE =================
+      // Nama default = nama pasar HP, dicari dari kode model (mis. 22041219G -> Redmi 10 5G)
+      async function resolveModelName() {
+        try {
+          let model = '';
+          if (navigator.userAgentData) {
+            model = (await navigator.userAgentData.getHighEntropyValues(['model'])).model || '';
+          }
+          if (!model) {
+            const m = navigator.userAgent.match(/Android [^;)]+; ([^;)]+?)(?: Build|\))/);
+            if (m && !/^(K|Mobile|Tablet)$/.test(m[1])) model = m[1];
+          }
+          if (!model) return;
+          const key = model.toUpperCase();
+          const shard = [...key].reduce((n, c) => n + c.charCodeAt(0), 0) % 32;
+          let name = model;
+          try {
+            const res = await fetch(`/models/${shard}.json`, { signal: AbortSignal.timeout(4000) });
+            if (res.ok) name = (await res.json())[key] || model;
+          } catch {}
+          detectedDevice.name = name;
+          if (!savedName) {
+            state.myDevice = name;
+            myDeviceDisplay.textContent = name;
+          }
+        } catch {}
+      }
+
       async function boot() {
+        await resolveModelName();
         if (location.hostname.endsWith('.vercel.app')) state.host = 'Vercel';
         try {
           const res = await fetch('/api/info', { cache: 'no-store' });
