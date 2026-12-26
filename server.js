@@ -99,7 +99,7 @@ function getRadarDevicesFor(netKey, excludeId) {
       ip: c.ip,
       device: c.device,
       deviceType: c.deviceType,
-      busy: Boolean(c.peerId)
+      busy: !canAccept(c)
     });
   }
   return list;
@@ -134,18 +134,28 @@ function cleanupPendingForClient(clientId) {
   }
 }
 
+const canCall = (c) => c.peers.size === 0 || c.multiOut;   // boleh menambah penerima
+const canAccept = (c) => c.peers.size === 0 || c.multiIn;  // boleh menambah pengirim
+const isActive = (a, b) => a.peers.has(b.id) && !a.muted.has(b.id) && !b.muted.has(a.id);
+const openPeers = (c) => [...c.peers].map((id) => clients.get(id)).filter((p) => p && p.ws.readyState === WebSocket.OPEN);
+
+// Putuskan semua lawan dari satu perangkat
 function detachPeer(client, notifyReason) {
-  if (!client || !client.peerId) return;
-  const peer = clients.get(client.peerId);
-  client.peerId = null;
-  if (peer && peer.peerId === client.id) {
-    peer.peerId = null;
-    sendJson(peer.ws, {
-      type: 'peer_disconnected',
-      reason: notifyReason || 'Koneksi diputus oleh perangkat lawan.',
-      peerIp: client.ip
-    });
+  if (!client || !client.peers.size) return;
+  for (const id of client.peers) {
+    const peer = clients.get(id);
+    if (peer && peer.peers.delete(client.id)) {
+      peer.muted.delete(client.id);
+      sendJson(peer.ws, {
+        type: 'peer_disconnected',
+        peerId: client.id,
+        reason: notifyReason || 'Koneksi diputus oleh perangkat lawan.',
+        peerIp: client.ip
+      });
+    }
   }
+  client.peers.clear();
+  client.muted.clear();
   broadcastRadar(client.netKey);
 }
 
@@ -266,7 +276,11 @@ wss.on('connection', (ws, req) => {
     deviceType: detected.type,
     radarVisible: true,
     ws,
-    peerId: null
+    peers: new Set(),
+    muted: new Set(),   // lawan yang dinonaktifkan perangkat ini
+    targets: [],        // penerima file yang sedang dikirim
+    multiIn: false,
+    multiOut: false
   };
 
   clients.set(clientId, client);
@@ -290,11 +304,7 @@ wss.on('connection', (ws, req) => {
 
   ws.on('message', (data, isBinary) => {
     if (isBinary) {
-      if (!client.peerId) return;
-      const peer = clients.get(client.peerId);
-      if (peer && peer.ws.readyState === WebSocket.OPEN) {
-        peer.ws.send(data, { binary: true });
-      }
+      for (const peer of openPeers(client)) if (client.targets.includes(peer.id)) peer.ws.send(data, { binary: true });
       return;
     }
 
@@ -340,8 +350,23 @@ wss.on('connection', (ws, req) => {
         break;
       }
 
+      case 'set_peer_enabled': {
+        const peer = clients.get(msg.peerId);
+        if (!peer || !client.peers.has(peer.id)) break;
+        if (msg.enabled) client.muted.delete(peer.id);
+        else client.muted.add(peer.id);
+        sendJson(peer.ws, { type: 'peer_muted', peerId: client.id, muted: !msg.enabled });
+        break;
+      }
+
+      case 'set_multi':
+        client.multiIn = Boolean(msg.multiIn);
+        client.multiOut = Boolean(msg.multiOut);
+        broadcastRadar(client.netKey);
+        break;
+
       case 'connect_request': {
-        if (client.peerId) {
+        if (!canCall(client)) {
           sendJson(ws, {
             type: 'connect_error',
             message: 'Putus koneksi aktif terlebih dahulu sebelum menghubungkan perangkat baru.'
@@ -404,7 +429,7 @@ wss.on('connection', (ws, req) => {
         const targetId =
           candidateIds.find((id) => {
             const c = clients.get(id);
-            return c && !c.peerId;
+            return c && canAccept(c) && !client.peers.has(id);
           }) || null;
 
         if (!targetId) {
@@ -481,7 +506,7 @@ wss.on('connection', (ws, req) => {
           return;
         }
 
-        if (sender.peerId || client.peerId) {
+        if (!canCall(sender) || !canAccept(client) || client.peers.has(sender.id)) {
           sendJson(ws, {
             type: 'connect_error',
             message: 'Salah satu perangkat sudah terhubung dengan sesi lain.'
@@ -489,8 +514,8 @@ wss.on('connection', (ws, req) => {
           return;
         }
 
-        sender.peerId = client.id;
-        client.peerId = sender.id;
+        sender.peers.add(client.id);
+        client.peers.add(sender.id);
 
         sendJson(sender.ws, {
           type: 'connected',
@@ -522,14 +547,11 @@ wss.on('connection', (ws, req) => {
 
       case 'file_start':
       case 'file_end':
-      case 'file_abort': {
-        if (!client.peerId) return;
-        const peer = clients.get(client.peerId);
-        if (peer && peer.ws.readyState === WebSocket.OPEN) {
-          sendJson(peer.ws, msg);
-        }
+      case 'file_abort':
+        // daftar penerima dikunci saat file mulai, agar saklar tidak memotong file di tengah jalan
+        if (msg.type === 'file_start') client.targets = openPeers(client).filter((p) => isActive(client, p)).map((p) => p.id);
+        for (const peer of openPeers(client)) if (client.targets.includes(peer.id)) sendJson(peer.ws, msg);
         break;
-      }
 
       default:
         break;
