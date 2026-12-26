@@ -3,6 +3,7 @@
   "rewrites": [
     { "source": "/api/ip", "destination": "/api/ip.js" },
     { "source": "/api/info", "destination": "/api/ip.js" },
+    { "source": "/api/radar", "destination": "/api/radar.js" },
     { "source": "/((?!api/).*)", "destination": "/public/$1" }
   ],
   "headers": [
