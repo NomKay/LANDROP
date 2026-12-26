@@ -1,7 +1,7 @@
 {
   "name": "kilatlan",
-  "version": "2.1.0",
-  "description": "Transfer file antar perangkat dalam 1 jaringan dengan Radar Scanner otomatis (Support Vercel WebRTC P2P & Pterodactyl WebSocket tanpa database)",
+  "version": "2.2.0",
+  "description": "Transfer file antar perangkat dalam 1 jaringan dengan Radar Otomatis (Support Vercel WebRTC P2P & Pterodactyl WebSocket tanpa database)",
   "main": "server.js",
   "engines": {
     "node": ">=18.0.0"
