@@ -1,0 +1,1759 @@
+<!DOCTYPE html>
+<html lang="id" data-theme="light">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+  <title>KilatLAN — Transfer File 1 Jaringan</title>
+
+  <!-- FontAwesome 6 -->
+  <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.5.2/css/all.min.css" />
+
+  <!-- Google Fonts: Plus Jakarta Sans & JetBrains Mono -->
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@500;700&family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap" rel="stylesheet" />
+
+  <!-- GSAP & ScrollTrigger -->
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/gsap/3.12.5/gsap.min.js" defer></script>
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/gsap/3.12.5/ScrollTrigger.min.js" defer></script>
+
+  <!-- PeerJS (Dipakai otomatis saat hosting di Vercel untuk WebRTC P2P tanpa database) -->
+  <script src="https://unpkg.com/peerjs@1.5.4/dist/peerjs.min.js" defer></script>
+
+  <style>
+    :root,
+    [data-theme="light"] {
+      --bg: #f4f8ff;
+      --bg-secondary: #eaf2ff;
+      --surface: #ffffff;
+      --surface-hover: #f8fbff;
+      --surface-elevated: #ffffff;
+      --primary: #1d4ed8;
+      --primary-bright: #2563eb;
+      --primary-soft: rgba(37, 99, 235, 0.1);
+      --primary-glow: rgba(37, 99, 235, 0.28);
+      --primary-contrast: #ffffff;
+      --text: #0b2248;
+      --text-muted: #4b6590;
+      --border: rgba(29, 78, 216, 0.16);
+      --border-strong: rgba(29, 78, 216, 0.35);
+      --spotlight: rgba(37, 99, 235, 0.09);
+      --shadow-sm: 0 6px 20px rgba(29, 78, 216, 0.08);
+      --shadow-lg: 0 18px 46px rgba(29, 78, 216, 0.16);
+      --badge-ok-bg: rgba(29, 78, 216, 0.12);
+      --badge-ok-text: #1d4ed8;
+      --grid-line: rgba(37, 99, 235, 0.06);
+      --orb-1: rgba(37, 99, 235, 0.16);
+      --orb-2: rgba(96, 165, 250, 0.22);
+      --scrollbar-track: #e8f0fe;
+      --scrollbar-thumb: #2563eb;
+    }
+
+    [data-theme="dark"] {
+      --bg: #050505;
+      --bg-secondary: #0c0c0c;
+      --surface: #111111;
+      --surface-hover: #171717;
+      --surface-elevated: #141414;
+      --primary: #facc15;
+      --primary-bright: #fde047;
+      --primary-soft: rgba(250, 204, 21, 0.12);
+      --primary-glow: rgba(250, 204, 21, 0.32);
+      --primary-contrast: #050505;
+      --text: #fefce8;
+      --text-muted: #b8ad73;
+      --border: rgba(250, 204, 21, 0.2);
+      --border-strong: rgba(250, 204, 21, 0.5);
+      --spotlight: rgba(250, 204, 21, 0.1);
+      --shadow-sm: 0 8px 24px rgba(0, 0, 0, 0.55);
+      --shadow-lg: 0 22px 54px rgba(0, 0, 0, 0.8), 0 0 32px rgba(250, 204, 21, 0.08);
+      --badge-ok-bg: rgba(250, 204, 21, 0.16);
+      --badge-ok-text: #facc15;
+      --grid-line: rgba(250, 204, 21, 0.06);
+      --orb-1: rgba(250, 204, 21, 0.14);
+      --orb-2: rgba(234, 179, 8, 0.1);
+      --scrollbar-track: #0c0c0c;
+      --scrollbar-thumb: #facc15;
+    }
+
+    *,
+    *::before,
+    *::after {
+      box-sizing: border-box;
+      margin: 0;
+      padding: 0;
+      -webkit-tap-highlight-color: transparent !important;
+      -webkit-touch-callout: none;
+    }
+
+    html { scroll-behavior: smooth; font-size: 16px; }
+
+    body {
+      font-family: 'Plus Jakarta Sans', system-ui, -apple-system, sans-serif;
+      background-color: var(--bg);
+      color: var(--text);
+      min-height: 100vh;
+      overflow-x: hidden;
+      line-height: 1.55;
+      transition: background-color 0.45s cubic-bezier(0.22, 1, 0.36, 1),
+                  color 0.45s cubic-bezier(0.22, 1, 0.36, 1);
+    }
+
+    button, a, input, textarea, select, [role="button"], [tabindex] {
+      outline: none !important;
+      box-shadow: none;
+      -webkit-tap-highlight-color: transparent !important;
+      -webkit-appearance: none;
+      appearance: none;
+    }
+    button:focus, button:focus-visible, a:focus, a:focus-visible, input:focus, input:focus-visible {
+      outline: none !important;
+    }
+    button { font-family: inherit; border: none; cursor: pointer; user-select: none; background: none; color: inherit; }
+    input { font-family: inherit; color: var(--text); }
+
+    ::-webkit-scrollbar { width: 9px; height: 9px; }
+    ::-webkit-scrollbar-track { background: var(--scrollbar-track); }
+    ::-webkit-scrollbar-thumb { background: var(--scrollbar-thumb); border-radius: 999px; border: 2px solid var(--scrollbar-track); }
+    ::selection { background: var(--primary); color: var(--primary-contrast); }
+
+    .bg-layer { position: fixed; inset: 0; z-index: -1; pointer-events: none; overflow: hidden; }
+    .bg-grid {
+      position: absolute; inset: 0;
+      background-image: linear-gradient(var(--grid-line) 1px, transparent 1px),
+                        linear-gradient(90deg, var(--grid-line) 1px, transparent 1px);
+      background-size: 42px 42px;
+      mask-image: radial-gradient(ellipse 80% 70% at 50% 25%, #000 35%, transparent 100%);
+    }
+    .bg-orb { position: absolute; border-radius: 50%; filter: blur(78px); opacity: 0.9; }
+    .bg-orb-1 { width: 420px; height: 420px; top: -120px; left: -80px; background: var(--orb-1); }
+    .bg-orb-2 { width: 460px; height: 460px; bottom: -140px; right: -90px; background: var(--orb-2); }
+
+    .container { width: min(1160px, 100% - 32px); margin-inline: auto; }
+
+    .navbar {
+      position: sticky; top: 0; z-index: 50; padding: 14px 0;
+      backdrop-filter: blur(18px); -webkit-backdrop-filter: blur(18px);
+      background: color-mix(in srgb, var(--bg) 82%, transparent);
+      border-bottom: 1px solid var(--border);
+      transition: background 0.4s ease, border-color 0.4s ease;
+    }
+    .navbar-inner { display: flex; align-items: center; justify-content: space-between; gap: 14px; }
+    .brand { display: inline-flex; align-items: center; gap: 12px; text-decoration: none; color: var(--text); font-weight: 800; font-size: 1.25rem; letter-spacing: -0.02em; }
+    .brand-icon {
+      width: 42px; height: 42px; border-radius: 13px; background: var(--primary);
+      color: var(--primary-contrast); display: grid; place-items: center; font-size: 1.15rem;
+      box-shadow: 0 8px 20px var(--primary-glow);
+      transition: transform 0.3s cubic-bezier(0.34, 1.56, 0.64, 1);
+    }
+    .brand:hover .brand-icon { transform: rotate(-8deg) scale(1.08); }
+    .nav-actions { display: flex; align-items: center; gap: 10px; }
+
+    .status-pill {
+      display: inline-flex; align-items: center; gap: 8px; padding: 8px 14px;
+      border-radius: 999px; background: var(--surface); border: 1px solid var(--border);
+      font-size: 0.84rem; font-weight: 600; color: var(--text-muted); transition: all 0.3s ease;
+    }
+    .status-dot { width: 9px; height: 9px; border-radius: 50%; background: var(--text-muted); position: relative; transition: background 0.3s ease; }
+    .status-pill.is-online .status-dot, .status-pill.is-connected .status-dot { background: var(--primary); }
+    .status-pill.is-connected { border-color: var(--primary); color: var(--primary); background: var(--primary-soft); }
+    .status-pill.is-connected .status-dot::after {
+      content: ''; position: absolute; inset: -4px; border-radius: 50%;
+      border: 2px solid var(--primary); animation: pulseRing 1.6s ease-out infinite;
+    }
+    @keyframes pulseRing { 0% { transform: scale(0.75); opacity: 0.9; } 100% { transform: scale(1.9); opacity: 0; } }
+
+    .theme-toggle {
+      position: relative; display: inline-flex; align-items: center; gap: 8px; padding: 9px 15px;
+      border-radius: 999px; background: var(--surface); border: 1px solid var(--border-strong);
+      color: var(--text); font-size: 0.86rem; font-weight: 700; overflow: hidden;
+      transition: transform 0.25s cubic-bezier(0.34, 1.56, 0.64, 1), background 0.3s ease, border-color 0.3s ease, box-shadow 0.3s ease;
+    }
+    .theme-toggle:hover { transform: translateY(-2px); background: var(--primary); color: var(--primary-contrast); border-color: var(--primary); box-shadow: 0 10px 24px var(--primary-glow); }
+    .theme-toggle:active { transform: scale(0.95); }
+
+    .btn {
+      position: relative; display: inline-flex; align-items: center; justify-content: center; gap: 9px;
+      padding: 13px 22px; border-radius: 14px; font-size: 0.95rem; font-weight: 700;
+      letter-spacing: -0.01em; overflow: hidden; text-decoration: none;
+      transition: transform 0.28s cubic-bezier(0.34, 1.56, 0.64, 1), box-shadow 0.3s ease, background-color 0.3s ease, color 0.3s ease, border-color 0.3s ease;
+    }
+    .btn::before {
+      content: ''; position: absolute; top: 0; left: -110%; width: 65%; height: 100%;
+      background: linear-gradient(115deg, transparent 0%, rgba(255,255,255,0.28) 50%, transparent 100%);
+      transform: skewX(-20deg); transition: left 0.6s ease; pointer-events: none;
+    }
+    .btn:hover::before { left: 145%; }
+    .btn:hover { transform: translateY(-3px); }
+    .btn:active { transform: scale(0.95); }
+    .btn-primary { background: var(--primary); color: var(--primary-contrast); box-shadow: 0 10px 26px var(--primary-glow); }
+    .btn-primary:hover { background: var(--primary-bright); box-shadow: 0 14px 32px var(--primary-glow); }
+    .btn-outline { background: var(--surface); color: var(--text); border: 1.5px solid var(--border-strong); }
+    .btn-outline:hover { border-color: var(--primary); color: var(--primary); background: var(--primary-soft); box-shadow: var(--shadow-sm); }
+    .btn-ghost { background: var(--primary-soft); color: var(--primary); border: 1px solid transparent; }
+    .btn-ghost:hover { background: var(--primary); color: var(--primary-contrast); box-shadow: 0 10px 22px var(--primary-glow); }
+    .btn-sm { padding: 9px 15px; font-size: 0.85rem; border-radius: 11px; }
+    .btn:disabled { opacity: 0.55; pointer-events: none; transform: none !important; }
+
+    .ripple-wave { position: absolute; border-radius: 50%; background: rgba(255,255,255,0.4); transform: scale(0); animation: rippleAnim 0.6s linear; pointer-events: none; }
+    [data-theme="dark"] .btn-primary .ripple-wave { background: rgba(0,0,0,0.25); }
+    @keyframes rippleAnim { to { transform: scale(4); opacity: 0; } }
+
+    .hero { padding: 54px 0 32px; text-align: center; }
+    .hero-badge {
+      display: inline-flex; align-items: center; gap: 8px; padding: 7px 16px; border-radius: 999px;
+      background: var(--primary-soft); border: 1px solid var(--border-strong); color: var(--primary);
+      font-size: 0.83rem; font-weight: 700; margin-bottom: 18px;
+    }
+    .hero h1 { font-size: clamp(2.05rem, 5vw, 3.55rem); font-weight: 800; line-height: 1.1; letter-spacing: -0.035em; max-width: 820px; margin: 0 auto 16px; }
+    .hero h1 span { color: var(--primary); }
+    .hero p { max-width: 650px; margin: 0 auto 28px; font-size: clamp(0.98rem, 1.8vw, 1.1rem); color: var(--text-muted); }
+    .hero-cta { display: flex; flex-wrap: wrap; justify-content: center; gap: 12px; }
+
+    .card {
+      position: relative; background: var(--surface); border: 1px solid var(--border);
+      border-radius: 22px; padding: 26px; box-shadow: var(--shadow-sm); overflow: hidden;
+      transition: transform 0.35s cubic-bezier(0.22, 1, 0.36, 1), border-color 0.35s ease, box-shadow 0.35s ease, background-color 0.4s ease;
+      --mx: 50%; --my: 50%;
+    }
+    .card::after {
+      content: ''; position: absolute; inset: 0;
+      background: radial-gradient(420px circle at var(--mx) var(--my), var(--spotlight), transparent 62%);
+      opacity: 0; transition: opacity 0.35s ease; pointer-events: none;
+    }
+    .card:hover { transform: translateY(-5px); border-color: var(--border-strong); box-shadow: var(--shadow-lg); }
+    .card:hover::after { opacity: 1; }
+    .card-header { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin-bottom: 18px; flex-wrap: wrap; }
+    .card-title { display: flex; align-items: center; gap: 12px; font-size: 1.12rem; font-weight: 800; letter-spacing: -0.02em; }
+    .card-icon {
+      width: 42px; height: 42px; border-radius: 13px; background: var(--primary-soft); color: var(--primary);
+      display: grid; place-items: center; font-size: 1.1rem; flex-shrink: 0;
+      transition: transform 0.3s cubic-bezier(0.34, 1.56, 0.64, 1), background 0.3s ease, color 0.3s ease;
+    }
+    .card:hover .card-icon { background: var(--primary); color: var(--primary-contrast); transform: scale(1.08) rotate(-4deg); }
+
+    .workspace { padding: 20px 0 42px; display: grid; grid-template-columns: repeat(12, 1fr); gap: 20px; }
+    .col-5 { grid-column: span 5; }
+    .col-7 { grid-column: span 7; }
+    .col-12 { grid-column: span 12; }
+
+    .ip-display-box {
+      display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 15px 18px;
+      border-radius: 16px; background: var(--bg-secondary); border: 1px dashed var(--border-strong); margin-bottom: 16px;
+    }
+    .ip-label { font-size: 0.76rem; font-weight: 700; text-transform: uppercase; letter-spacing: 0.06em; color: var(--text-muted); margin-bottom: 3px; }
+    .ip-value { font-family: 'JetBrains Mono', monospace; font-size: 1.28rem; font-weight: 700; color: var(--primary); word-break: break-all; }
+    .ip-hint { font-size: 0.76rem; color: var(--text-muted); margin-top: 4px; line-height: 1.4; }
+    .device-meta { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 9px; }
+    .meta-chip {
+      display: inline-flex; align-items: center; gap: 6px; padding: 5px 11px; border-radius: 999px;
+      background: var(--surface); border: 1px solid var(--border); font-size: 0.76rem; font-weight: 600; color: var(--text-muted);
+    }
+
+    .input-group { display: flex; flex-direction: column; gap: 8px; margin-bottom: 14px; }
+    .input-label { font-size: 0.86rem; font-weight: 700; color: var(--text); display: flex; align-items: center; gap: 7px; }
+    .input-row { display: flex; gap: 10px; }
+    .input-wrap { position: relative; flex: 1; }
+    .input-wrap i { position: absolute; left: 15px; top: 50%; transform: translateY(-50%); color: var(--text-muted); font-size: 0.95rem; pointer-events: none; transition: color 0.25s ease; }
+    .custom-input {
+      width: 100%; padding: 13px 16px 13px 42px; border-radius: 14px; border: 1.5px solid var(--border);
+      background: var(--bg-secondary); color: var(--text); font-size: 0.96rem; font-weight: 600;
+      transition: border-color 0.25s ease, background 0.25s ease, box-shadow 0.25s ease;
+    }
+    .custom-input.mono { font-family: 'JetBrains Mono', monospace; }
+    .custom-input:focus { border-color: var(--primary); background: var(--surface); box-shadow: 0 0 0 4px var(--primary-soft); }
+    .input-wrap:focus-within i { color: var(--primary); }
+    .custom-input.is-error { border-color: var(--primary); animation: shakeX 0.36s ease; }
+    @keyframes shakeX { 0%, 100% { transform: translateX(0); } 20% { transform: translateX(-6px); } 40% { transform: translateX(6px); } 60% { transform: translateX(-4px); } 80% { transform: translateX(4px); } }
+
+    .field-error {
+      display: none; align-items: center; gap: 7px; font-size: 0.82rem; font-weight: 600; color: var(--primary);
+      padding: 8px 12px; border-radius: 10px; background: var(--primary-soft); border: 1px solid var(--border-strong);
+    }
+    .field-error.show { display: flex; }
+
+    .peer-banner {
+      display: none; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 14px;
+      padding: 16px 18px; border-radius: 16px; background: var(--primary-soft); border: 1.5px solid var(--primary); margin-top: 12px;
+    }
+    .peer-banner.show { display: flex; }
+    .peer-info { display: flex; align-items: center; gap: 12px; }
+    .peer-avatar { width: 44px; height: 44px; border-radius: 13px; background: var(--primary); color: var(--primary-contrast); display: grid; place-items: center; font-size: 1.2rem; }
+    .peer-name { font-weight: 800; font-size: 0.98rem; }
+    .peer-ip { font-family: 'JetBrains Mono', monospace; font-size: 0.84rem; color: var(--primary); font-weight: 700; }
+
+    .dropzone {
+      position: relative; border: 2px dashed var(--border-strong); border-radius: 20px; padding: 36px 22px;
+      text-align: center; background: var(--bg-secondary); cursor: pointer;
+      transition: transform 0.3s cubic-bezier(0.22, 1, 0.36, 1), border-color 0.3s ease, background-color 0.3s ease, box-shadow 0.3s ease;
+    }
+    .dropzone:hover:not(.is-disabled), .dropzone.is-dragover { border-color: var(--primary); background: var(--primary-soft); transform: scale(1.012); box-shadow: 0 12px 28px var(--primary-glow); }
+    .dropzone.is-disabled { opacity: 0.58; cursor: not-allowed; }
+    .dropzone-icon {
+      width: 68px; height: 68px; margin: 0 auto 14px; border-radius: 20px; background: var(--primary);
+      color: var(--primary-contrast); display: grid; place-items: center; font-size: 1.8rem;
+      box-shadow: 0 12px 26px var(--primary-glow); transition: transform 0.35s cubic-bezier(0.34, 1.56, 0.64, 1);
+    }
+    .dropzone:hover:not(.is-disabled) .dropzone-icon, .dropzone.is-dragover .dropzone-icon { transform: translateY(-6px) scale(1.08); }
+    .dropzone h3 { font-size: 1.12rem; font-weight: 800; margin-bottom: 6px; }
+    .dropzone p { font-size: 0.9rem; color: var(--text-muted); margin-bottom: 16px; }
+    #fileInput { display: none; }
+
+    .transfer-queue { display: flex; flex-direction: column; gap: 12px; margin-top: 18px; }
+    .transfer-item { padding: 14px 16px; border-radius: 15px; background: var(--bg-secondary); border: 1px solid var(--border); }
+    .transfer-item-top { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin-bottom: 8px; }
+    .transfer-file-name { display: flex; align-items: center; gap: 10px; font-weight: 700; font-size: 0.92rem; min-width: 0; }
+    .transfer-file-name span { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+    .transfer-meta { font-family: 'JetBrains Mono', monospace; font-size: 0.78rem; font-weight: 700; color: var(--primary); flex-shrink: 0; }
+    .progress-track { height: 8px; border-radius: 999px; background: var(--primary-soft); overflow: hidden; }
+    .progress-fill { height: 100%; width: 0%; border-radius: 999px; background: var(--primary); transition: width 0.14s linear; }
+    .transfer-item-sub { margin-top: 7px; display: flex; justify-content: space-between; font-size: 0.78rem; color: var(--text-muted); font-weight: 600; }
+
+    .files-toolbar { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 10px; }
+    .count-badge { display: inline-flex; align-items: center; gap: 6px; padding: 5px 12px; border-radius: 999px; background: var(--badge-ok-bg); color: var(--badge-ok-text); font-size: 0.78rem; font-weight: 700; }
+    .received-list { display: grid; grid-template-columns: repeat(auto-fill, minmax(290px, 1fr)); gap: 14px; margin-top: 16px; }
+    .file-card {
+      position: relative; display: flex; flex-direction: column; gap: 14px; padding: 18px; border-radius: 18px;
+      background: var(--bg-secondary); border: 1px solid var(--border);
+      transition: transform 0.3s cubic-bezier(0.22, 1, 0.36, 1), border-color 0.3s ease, box-shadow 0.3s ease;
+    }
+    .file-card:hover { transform: translateY(-4px); border-color: var(--primary); box-shadow: var(--shadow-sm); }
+    .file-card-head { display: flex; align-items: center; gap: 13px; }
+    .file-type-icon { width: 48px; height: 48px; border-radius: 14px; background: var(--primary-soft); color: var(--primary); display: grid; place-items: center; font-size: 1.35rem; flex-shrink: 0; }
+    .file-card-info { min-width: 0; flex: 1; }
+    .file-card-name { font-weight: 800; font-size: 0.96rem; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; margin-bottom: 3px; }
+    .file-card-dir { font-size: 0.78rem; font-weight: 700; color: var(--primary); display: inline-flex; align-items: center; gap: 5px; }
+    .file-stats { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; }
+    .stat-box { padding: 9px 10px; border-radius: 12px; background: var(--surface); border: 1px solid var(--border); text-align: center; }
+    .stat-label { font-size: 0.68rem; font-weight: 700; text-transform: uppercase; letter-spacing: 0.04em; color: var(--text-muted); margin-bottom: 2px; }
+    .stat-value { font-family: 'JetBrains Mono', monospace; font-size: 0.8rem; font-weight: 700; color: var(--text); }
+    .file-card-footer { display: flex; align-items: center; justify-content: space-between; gap: 10px; }
+    .file-time { font-size: 0.78rem; color: var(--text-muted); font-weight: 600; display: inline-flex; align-items: center; gap: 5px; }
+
+    .empty-state { grid-column: 1 / -1; text-align: center; padding: 46px 20px; border-radius: 18px; border: 1.5px dashed var(--border); background: var(--bg-secondary); color: var(--text-muted); }
+    .empty-state i { font-size: 2.3rem; color: var(--primary); margin-bottom: 12px; opacity: 0.85; }
+    .empty-state h4 { font-size: 1.02rem; color: var(--text); margin-bottom: 4px; }
+
+    .section { padding: 36px 0 64px; }
+    .section-head { text-align: center; max-width: 620px; margin: 0 auto 30px; }
+    .section-head h2 { font-size: clamp(1.55rem, 3vw, 2.2rem); font-weight: 800; letter-spacing: -0.025em; margin-bottom: 8px; }
+    .section-head p { color: var(--text-muted); font-size: 0.96rem; }
+    .features-grid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 18px; }
+    .feature-num { font-family: 'JetBrains Mono', monospace; font-size: 0.8rem; font-weight: 700; color: var(--primary); background: var(--primary-soft); padding: 4px 10px; border-radius: 999px; display: inline-block; margin-bottom: 14px; }
+    .feature-card h3 { font-size: 1.08rem; font-weight: 800; margin-bottom: 8px; }
+    .feature-card p { font-size: 0.9rem; color: var(--text-muted); }
+
+    .footer { border-top: 1px solid var(--border); padding: 24px 0; text-align: center; color: var(--text-muted); font-size: 0.86rem; }
+    .footer strong { color: var(--primary); }
+
+    .modal-backdrop { position: fixed; inset: 0; z-index: 200; display: none; align-items: center; justify-content: center; padding: 20px; background: rgba(0,0,0,0.58); backdrop-filter: blur(8px); -webkit-backdrop-filter: blur(8px); }
+    .modal-backdrop.show { display: flex; }
+    .modal-box { width: min(440px, 100%); border-radius: 24px; background: var(--surface); border: 1.5px solid var(--border-strong); padding: 28px; text-align: center; box-shadow: var(--shadow-lg); position: relative; overflow: hidden; }
+    .modal-icon { width: 64px; height: 64px; margin: 0 auto 16px; border-radius: 20px; background: var(--primary-soft); color: var(--primary); display: grid; place-items: center; font-size: 1.7rem; border: 1.5px solid var(--border-strong); }
+    .modal-title { font-size: 1.25rem; font-weight: 800; margin-bottom: 8px; letter-spacing: -0.02em; }
+    .modal-desc { font-size: 0.94rem; color: var(--text-muted); margin-bottom: 18px; line-height: 1.6; }
+    .modal-highlight { padding: 12px 16px; border-radius: 14px; background: var(--bg-secondary); border: 1px dashed var(--border-strong); font-family: 'JetBrains Mono', monospace; font-weight: 700; color: var(--primary); font-size: 0.96rem; margin-bottom: 20px; }
+    .modal-actions { display: flex; justify-content: center; gap: 10px; flex-wrap: wrap; }
+    .modal-actions .btn { flex: 1; min-width: 130px; }
+
+    .spin { animation: spin 1s linear infinite; }
+    @keyframes spin { to { transform: rotate(360deg); } }
+
+    .toast-container { position: fixed; top: 78px; right: 18px; z-index: 300; display: flex; flex-direction: column; gap: 10px; width: min(350px, calc(100vw - 32px)); pointer-events: none; }
+    .toast { position: relative; pointer-events: auto; display: flex; align-items: flex-start; gap: 12px; padding: 14px 16px; border-radius: 16px; background: var(--surface); border: 1.5px solid var(--border-strong); box-shadow: var(--shadow-lg); overflow: hidden; }
+    .toast-icon { width: 36px; height: 36px; border-radius: 11px; background: var(--primary-soft); color: var(--primary); display: grid; place-items: center; font-size: 1rem; flex-shrink: 0; }
+    .toast-body { flex: 1; min-width: 0; }
+    .toast-title { font-weight: 800; font-size: 0.9rem; margin-bottom: 2px; }
+    .toast-msg { font-size: 0.82rem; color: var(--text-muted); line-height: 1.45; }
+    .toast-close { color: var(--text-muted); font-size: 0.9rem; padding: 4px; transition: color 0.2s ease, transform 0.2s ease; }
+    .toast-close:hover { color: var(--primary); transform: scale(1.15); }
+    .toast-bar { position: absolute; left: 0; bottom: 0; height: 3px; background: var(--primary); width: 100%; transform-origin: left center; }
+
+    @media (max-width: 960px) {
+      .col-5, .col-7 { grid-column: span 12; }
+      .features-grid { grid-template-columns: 1fr; }
+    }
+    @media (max-width: 600px) {
+      .hero { padding: 40px 0 24px; }
+      .card { padding: 20px; border-radius: 18px; }
+      .input-row { flex-direction: column; }
+      .input-row .btn { width: 100%; }
+      .status-pill .status-text { display: none; }
+      .theme-toggle span { display: none; }
+      .theme-toggle { padding: 10px 12px; }
+    }
+  </style>
+</head>
+<body>
+  <div class="bg-layer" aria-hidden="true">
+    <div class="bg-grid"></div>
+    <div class="bg-orb bg-orb-1"></div>
+    <div class="bg-orb bg-orb-2"></div>
+  </div>
+
+  <div id="toastContainer" class="toast-container" aria-live="polite"></div>
+
+  <div id="customModal" class="modal-backdrop" role="dialog" aria-modal="true">
+    <div class="modal-box" id="modalBox">
+      <div class="modal-icon" id="modalIcon"><i class="fa-solid fa-handshake"></i></div>
+      <h3 class="modal-title" id="modalTitle">Konfirmasi Koneksi</h3>
+      <p class="modal-desc" id="modalDesc">Ada perangkat yang ingin terhubung dengan Anda.</p>
+      <div class="modal-highlight" id="modalHighlight" style="display:none;"></div>
+      <div class="modal-actions" id="modalActions"></div>
+    </div>
+  </div>
+
+  <header class="navbar">
+    <div class="container navbar-inner">
+      <a href="#top" class="brand">
+        <span class="brand-icon"><i class="fa-solid fa-bolt"></i></span>
+        <span>KilatLAN</span>
+      </a>
+      <div class="nav-actions">
+        <div class="status-pill" id="globalStatus">
+          <span class="status-dot"></span>
+          <span class="status-text" id="globalStatusText">Menyiapkan...</span>
+        </div>
+        <button type="button" class="theme-toggle" id="themeToggle" aria-label="Ganti Tema">
+          <i class="fa-solid fa-moon" id="themeIcon"></i>
+          <span id="themeLabel">Mode Gelap</span>
+        </button>
+      </div>
+    </div>
+  </header>
+
+  <main id="top">
+    <section class="hero container">
+      <div class="hero-badge gs-hero">
+        <i class="fa-solid fa-cloud"></i>
+        <span>Siap Hosting Vercel &amp; Pterodactyl • Tanpa Database</span>
+      </div>
+      <h1 class="gs-hero">
+        Kirim File Antar Perangkat <span>Cepat &amp; Tanpa Ribet</span>
+      </h1>
+      <p class="gs-hero">
+        Masukkan IP lokal atau kode perangkat penerima, tunggu konfirmasi di layar penerima, lalu bebas kirim file apa saja selama masih terhubung dalam 1 jaringan Wi-Fi / LAN yang sama.
+      </p>
+      <div class="hero-cta gs-hero">
+        <a href="#workspace" class="btn btn-primary ripple-btn">
+          <i class="fa-solid fa-paper-plane"></i>
+          <span>Mulai Transfer</span>
+        </a>
+        <a href="#cara-pakai" class="btn btn-outline ripple-btn">
+          <i class="fa-solid fa-circle-info"></i>
+          <span>Cara Menggunakan</span>
+        </a>
+      </div>
+    </section>
+
+    <section id="workspace" class="container workspace">
+      <div class="card col-5 spotlight-card gs-reveal">
+        <div class="card-header">
+          <div class="card-title">
+            <span class="card-icon"><i class="fa-solid fa-network-wired"></i></span>
+            <span>Koneksi Jaringan</span>
+          </div>
+          <span class="count-badge" id="modeBadge">
+            <i class="fa-solid fa-signal"></i>
+            <span id="modeBadgeText">Mendeteksi</span>
+          </span>
+        </div>
+
+        <div class="ip-display-box">
+          <div style="min-width:0;">
+            <div class="ip-label">IP / Kode Perangkat Anda</div>
+            <div class="ip-value" id="myIpDisplay">...</div>
+            <div class="ip-hint" id="ipHint">Mendeteksi jaringan lokal Anda...</div>
+            <div class="device-meta">
+              <span class="meta-chip"><i class="fa-solid fa-laptop"></i><span id="myDeviceDisplay">Mendeteksi...</span></span>
+              <span class="meta-chip"><i class="fa-solid fa-globe"></i><span id="publicIpDisplay">IP: ...</span></span>
+            </div>
+          </div>
+          <button type="button" class="btn btn-ghost btn-sm ripple-btn" id="copyIpBtn" title="Salin IP / Kode">
+            <i class="fa-solid fa-copy"></i><span>Salin</span>
+          </button>
+        </div>
+
+        <div class="input-group">
+          <label class="input-label" for="deviceNameInput">
+            <i class="fa-solid fa-tag"></i><span>Nama Perangkat (Opsional)</span>
+          </label>
+          <div class="input-wrap">
+            <i class="fa-solid fa-mobile-screen"></i>
+            <input type="text" id="deviceNameInput" class="custom-input" maxlength="32" placeholder="Contoh: Laptop Budi / HP Andi" autocomplete="off" />
+          </div>
+        </div>
+
+        <form id="connectForm" novalidate>
+          <div class="input-group">
+            <label class="input-label" for="targetIpInput">
+              <i class="fa-solid fa-location-crosshairs"></i><span>IP / Kode Perangkat Penerima</span>
+            </label>
+            <div class="input-row">
+              <div class="input-wrap">
+                <i class="fa-solid fa-server"></i>
+                <input type="text" id="targetIpInput" class="custom-input mono" placeholder="Misal: 192.168.1.15 atau 4821" autocomplete="off" spellcheck="false" />
+              </div>
+              <button type="submit" class="btn btn-primary ripple-btn" id="connectBtn">
+                <i class="fa-solid fa-link"></i><span>Konek</span>
+              </button>
+            </div>
+            <div class="field-error" id="ipError">
+              <i class="fa-solid fa-circle-exclamation"></i>
+              <span id="ipErrorText">Masukkan IP atau kode penerima yang valid.</span>
+            </div>
+          </div>
+        </form>
+
+        <div class="peer-banner" id="peerBanner">
+          <div class="peer-info">
+            <div class="peer-avatar"><i class="fa-solid fa-laptop-code"></i></div>
+            <div>
+              <div class="peer-name" id="peerDeviceName">Perangkat Terhubung</div>
+              <div class="peer-ip" id="peerIpText">0.0.0.0</div>
+            </div>
+          </div>
+          <button type="button" class="btn btn-outline btn-sm ripple-btn" id="disconnectBtn">
+            <i class="fa-solid fa-link-slash"></i><span>Putus</span>
+          </button>
+        </div>
+      </div>
+
+      <div class="card col-7 spotlight-card gs-reveal">
+        <div class="card-header">
+          <div class="card-title">
+            <span class="card-icon"><i class="fa-solid fa-cloud-arrow-up"></i></span>
+            <span>Kirim File</span>
+          </div>
+          <span class="count-badge" id="transferStateBadge">
+            <i class="fa-solid fa-lock"></i><span id="transferStateText">Menunggu Koneksi</span>
+          </span>
+        </div>
+
+        <input type="file" id="fileInput" multiple />
+
+        <div class="dropzone is-disabled" id="dropzone" role="button" tabindex="0">
+          <div class="dropzone-icon"><i class="fa-solid fa-file-arrow-up"></i></div>
+          <h3 id="dropzoneTitle">Hubungkan Perangkat Terlebih Dahulu</h3>
+          <p id="dropzoneSubtitle">
+            Setelah konfirmasi koneksi diterima, tarik &amp; lepas file di sini atau klik tombol di bawah untuk mengirim tanpa batas.
+          </p>
+          <button type="button" class="btn btn-primary ripple-btn" id="pickFileBtn" disabled>
+            <i class="fa-solid fa-folder-open"></i><span>Pilih File</span>
+          </button>
+        </div>
+
+        <div class="transfer-queue" id="transferQueue"></div>
+      </div>
+
+      <div class="card col-12 spotlight-card gs-reveal">
+        <div class="files-toolbar">
+          <div class="card-title">
+            <span class="card-icon"><i class="fa-solid fa-inbox"></i></span>
+            <span>File Diterima &amp; Riwayat Transfer</span>
+          </div>
+          <div style="display:flex; align-items:center; gap:10px; flex-wrap:wrap;">
+            <span class="count-badge"><i class="fa-solid fa-file-lines"></i><span id="fileCountText">0 File</span></span>
+            <button type="button" class="btn btn-outline btn-sm ripple-btn" id="clearHistoryBtn">
+              <i class="fa-solid fa-trash-can"></i><span>Bersihkan</span>
+            </button>
+          </div>
+        </div>
+
+        <div class="received-list" id="receivedList">
+          <div class="empty-state" id="emptyState">
+            <i class="fa-solid fa-folder-open"></i>
+            <h4>Belum Ada File yang Ditransfer</h4>
+            <p>File yang diterima akan tampil lengkap dengan ukuran, kecepatan, waktu transfer, dan tombol unduh.</p>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <section id="cara-pakai" class="section container">
+      <div class="section-head gs-reveal">
+        <h2>Cara Kerja KilatLAN</h2>
+        <p>Otomatis menyesuaikan mode hosting: <strong>WebRTC P2P</strong> saat di Vercel dan <strong>WebSocket Relay</strong> saat di Pterodactyl / VPS.</p>
+      </div>
+      <div class="features-grid">
+        <article class="card feature-card spotlight-card gs-reveal">
+          <span class="feature-num">01 • INPUT IP / KODE</span>
+          <div class="card-icon" style="margin-bottom:14px;"><i class="fa-solid fa-keyboard"></i></div>
+          <h3>Masukkan IP Penerima</h3>
+          <p>Buka link website di kedua perangkat dalam Wi-Fi yang sama. Ketik IP lokal atau kode 4-digit yang tampil di perangkat penerima lalu klik Konek.</p>
+        </article>
+        <article class="card feature-card spotlight-card gs-reveal">
+          <span class="feature-num">02 • KONFIRMASI</span>
+          <div class="card-icon" style="margin-bottom:14px;"><i class="fa-solid fa-shield-halved"></i></div>
+          <h3>Terima di Perangkat Lawan</h3>
+          <p>Layar penerima menampilkan pop-up konfirmasi full custom berisi IP dan nama pengirim. Klik Terima untuk membuka jalur transfer dua arah.</p>
+        </article>
+        <article class="card feature-card spotlight-card gs-reveal">
+          <span class="feature-num">03 • TRANSFER</span>
+          <div class="card-icon" style="margin-bottom:14px;"><i class="fa-solid fa-rocket"></i></div>
+          <h3>Kirim File Tanpa Batas</h3>
+          <p>Kirim foto, video, dokumen, atau arsip secara real-time tanpa database. Penerima langsung melihat nama file, ukuran, waktu transfer, dan tombol unduh.</p>
+        </article>
+      </div>
+    </section>
+  </main>
+
+  <footer class="footer">
+    <div class="container">
+      Dibangun dengan <strong>KilatLAN</strong> — Siap Hosting Vercel &amp; Pterodactyl &bull; Tanpa Database &bull; Full Custom UI
+    </div>
+  </footer>
+
+  <script>
+    (() => {
+      'use strict';
+
+      const WS_CHUNK_SIZE = 256 * 1024;
+      const P2P_CHUNK_SIZE = 64 * 1024;
+
+      const state = {
+        transport: null,      // 'ws' (Pterodactyl/Node) atau 'p2p' (Vercel/WebRTC)
+        publicIp: '',
+        localIp: '',
+        shortCode: String(Math.floor(1000 + Math.random() * 9000)),
+        myDisplayAddr: '',
+        myDevice: detectDeviceName(),
+        // WS mode
+        ws: null,
+        myId: '',
+        pendingRequestId: null,
+        // P2P (Vercel) mode
+        peerClient: null,
+        p2pConn: null,
+        pendingConn: null,
+        isAwaitingApproval: false,
+        // Shared
+        peer: null,           // { ip, device }
+        incomingFiles: new Map(),
+        fileRecords: []
+      };
+
+      const $ = (id) => document.getElementById(id);
+
+      const themeToggle = $('themeToggle');
+      const themeIcon = $('themeIcon');
+      const themeLabel = $('themeLabel');
+      const globalStatus = $('globalStatus');
+      const globalStatusText = $('globalStatusText');
+      const modeBadgeText = $('modeBadgeText');
+      const myIpDisplay = $('myIpDisplay');
+      const ipHint = $('ipHint');
+      const myDeviceDisplay = $('myDeviceDisplay');
+      const publicIpDisplay = $('publicIpDisplay');
+      const copyIpBtn = $('copyIpBtn');
+      const deviceNameInput = $('deviceNameInput');
+      const connectForm = $('connectForm');
+      const targetIpInput = $('targetIpInput');
+      const connectBtn = $('connectBtn');
+      const ipError = $('ipError');
+      const ipErrorText = $('ipErrorText');
+      const peerBanner = $('peerBanner');
+      const peerDeviceName = $('peerDeviceName');
+      const peerIpText = $('peerIpText');
+      const disconnectBtn = $('disconnectBtn');
+      const transferStateBadge = $('transferStateBadge');
+      const transferStateText = $('transferStateText');
+      const dropzone = $('dropzone');
+      const dropzoneTitle = $('dropzoneTitle');
+      const dropzoneSubtitle = $('dropzoneSubtitle');
+      const pickFileBtn = $('pickFileBtn');
+      const fileInput = $('fileInput');
+      const transferQueue = $('transferQueue');
+      const receivedList = $('receivedList');
+      const emptyState = $('emptyState');
+      const fileCountText = $('fileCountText');
+      const clearHistoryBtn = $('clearHistoryBtn');
+      const customModal = $('customModal');
+      const modalBox = $('modalBox');
+      const modalIcon = $('modalIcon');
+      const modalTitle = $('modalTitle');
+      const modalDesc = $('modalDesc');
+      const modalHighlight = $('modalHighlight');
+      const modalActions = $('modalActions');
+      const toastContainer = $('toastContainer');
+
+      function detectDeviceName() {
+        const ua = navigator.userAgent || '';
+        if (/android/i.test(ua)) return 'Perangkat Android';
+        if (/iphone/i.test(ua)) return 'iPhone';
+        if (/ipad/i.test(ua)) return 'iPad';
+        if (/windows/i.test(ua)) return 'PC Windows';
+        if (/macintosh|mac os/i.test(ua)) return 'Mac';
+        if (/linux/i.test(ua)) return 'PC Linux';
+        return 'Perangkat Jaringan';
+      }
+
+      // ============================================================
+      // TEMA LIGHT (BIRU & PUTIH) / DARK (KUNING & HITAM)
+      // ============================================================
+      function applyTheme(theme, animate = false) {
+        document.documentElement.setAttribute('data-theme', theme);
+        try { localStorage.setItem('kilatlan_theme', theme); } catch {}
+        if (theme === 'dark') {
+          themeIcon.className = 'fa-solid fa-sun';
+          themeLabel.textContent = 'Mode Terang';
+        } else {
+          themeIcon.className = 'fa-solid fa-moon';
+          themeLabel.textContent = 'Mode Gelap';
+        }
+        if (animate && window.gsap) {
+          gsap.fromTo(themeToggle, { scale: 0.88 }, { scale: 1, duration: 0.35, ease: 'back.out(2)' });
+          gsap.fromTo(themeIcon, { rotate: -90, scale: 0.6 }, { rotate: 0, scale: 1, duration: 0.45, ease: 'back.out(2)' });
+        }
+      }
+
+      const savedTheme = (() => {
+        try { return localStorage.getItem('kilatlan_theme') || 'light'; } catch { return 'light'; }
+      })();
+      applyTheme(savedTheme, false);
+
+      themeToggle.addEventListener('click', () => {
+        const next = document.documentElement.getAttribute('data-theme') === 'dark' ? 'light' : 'dark';
+        applyTheme(next, true);
+        showToast(
+          next === 'dark' ? 'Mode Gelap Aktif' : 'Mode Terang Aktif',
+          next === 'dark' ? 'Tema Kuning & Hitam diaktifkan.' : 'Tema Biru & Putih diaktifkan.',
+          next === 'dark' ? 'fa-moon' : 'fa-sun'
+        );
+      });
+
+      // ============================================================
+      // CUSTOM TOAST & MODAL (TANPA ALERT / CONFIRM BAWAAN BROWSER)
+      // ============================================================
+      function showToast(title, message, iconClass = 'fa-circle-info', duration = 3800) {
+        const el = document.createElement('div');
+        el.className = 'toast';
+        el.innerHTML = `
+          <div class="toast-icon"><i class="fa-solid ${iconClass}"></i></div>
+          <div class="toast-body">
+            <div class="toast-title">${escapeHtml(title)}</div>
+            <div class="toast-msg">${escapeHtml(message)}</div>
+          </div>
+          <button type="button" class="toast-close" aria-label="Tutup"><i class="fa-solid fa-xmark"></i></button>
+          <div class="toast-bar"></div>
+        `;
+        toastContainer.appendChild(el);
+        const closeBtn = el.querySelector('.toast-close');
+        const bar = el.querySelector('.toast-bar');
+        let dismissed = false;
+        const dismiss = () => {
+          if (dismissed) return;
+          dismissed = true;
+          if (window.gsap) {
+            gsap.to(el, { x: 60, opacity: 0, duration: 0.25, ease: 'power2.in', onComplete: () => el.remove() });
+          } else { el.remove(); }
+        };
+        closeBtn.addEventListener('click', dismiss);
+        if (window.gsap) {
+          gsap.fromTo(el, { x: 70, opacity: 0, scale: 0.94 }, { x: 0, opacity: 1, scale: 1, duration: 0.35, ease: 'back.out(1.6)' });
+          gsap.to(bar, { scaleX: 0, duration: duration / 1000, ease: 'none', onComplete: dismiss });
+        } else { setTimeout(dismiss, duration); }
+      }
+
+      function openModal({ icon = 'fa-handshake', title, desc, highlight = '', buttons = [] }) {
+        modalIcon.innerHTML = `<i class="fa-solid ${icon}"></i>`;
+        modalTitle.textContent = title;
+        modalDesc.textContent = desc;
+        if (highlight) {
+          modalHighlight.textContent = highlight;
+          modalHighlight.style.display = 'block';
+        } else {
+          modalHighlight.style.display = 'none';
+        }
+        modalActions.innerHTML = '';
+        buttons.forEach((cfg) => {
+          const btn = document.createElement('button');
+          btn.type = 'button';
+          btn.className = `btn ${cfg.variant || 'btn-outline'} ripple-btn`;
+          btn.innerHTML = `${cfg.icon ? `<i class="fa-solid ${cfg.icon}"></i>` : ''}<span>${escapeHtml(cfg.label)}</span>`;
+          btn.addEventListener('click', () => { if (cfg.onClick) cfg.onClick(); });
+          modalActions.appendChild(btn);
+        });
+        customModal.classList.add('show');
+        if (window.gsap) {
+          gsap.fromTo(customModal, { opacity: 0 }, { opacity: 1, duration: 0.22 });
+          gsap.fromTo(modalBox, { scale: 0.88, y: 22, opacity: 0 }, { scale: 1, y: 0, opacity: 1, duration: 0.35, ease: 'back.out(1.6)' });
+        }
+      }
+
+      function closeModal() {
+        if (!customModal.classList.contains('show')) return;
+        if (window.gsap) {
+          gsap.to(modalBox, { scale: 0.92, y: 16, opacity: 0, duration: 0.2 });
+          gsap.to(customModal, { opacity: 0, duration: 0.22, onComplete: () => customModal.classList.remove('show') });
+        } else { customModal.classList.remove('show'); }
+      }
+
+      // Ripple Click & Spotlight Hover
+      document.addEventListener('click', (e) => {
+        const btn = e.target.closest('.ripple-btn');
+        if (!btn) return;
+        const rect = btn.getBoundingClientRect();
+        const size = Math.max(rect.width, rect.height);
+        const wave = document.createElement('span');
+        wave.className = 'ripple-wave';
+        wave.style.width = `${size}px`;
+        wave.style.height = `${size}px`;
+        wave.style.left = `${e.clientX - rect.left - size / 2}px`;
+        wave.style.top = `${e.clientY - rect.top - size / 2}px`;
+        btn.appendChild(wave);
+        setTimeout(() => wave.remove(), 650);
+      });
+
+      document.addEventListener('mousemove', (e) => {
+        const card = e.target.closest('.spotlight-card');
+        if (!card) return;
+        const rect = card.getBoundingClientRect();
+        card.style.setProperty('--mx', `${e.clientX - rect.left}px`);
+        card.style.setProperty('--my', `${e.clientY - rect.top}px`);
+      });
+
+      function initAnimations() {
+        if (!window.gsap) return;
+        if (window.ScrollTrigger) gsap.registerPlugin(ScrollTrigger);
+        gsap.to('.bg-orb-1', { x: 45, y: 35, duration: 9, repeat: -1, yoyo: true, ease: 'sine.inOut' });
+        gsap.to('.bg-orb-2', { x: -45, y: -35, duration: 11, repeat: -1, yoyo: true, ease: 'sine.inOut' });
+        gsap.from('.gs-hero', { y: 28, opacity: 0, duration: 0.78, stagger: 0.1, ease: 'power3.out', clearProps: 'transform,opacity' });
+        document.querySelectorAll('.gs-reveal').forEach((el, idx) => {
+          gsap.from(el, {
+            y: 36, opacity: 0, duration: 0.7, delay: Math.min(idx * 0.05, 0.2), ease: 'power3.out',
+            clearProps: 'transform,opacity',
+            scrollTrigger: { trigger: el, start: 'top 90%', once: true }
+          });
+        });
+      }
+
+      // ============================================================
+      // HELPER FUNCTIONS
+      // ============================================================
+      function escapeHtml(str) {
+        return String(str || '').replace(/[&<>"']/g, (m) => ({ '&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;' }[m]));
+      }
+      function sanitizeForPeerId(str) {
+        return String(str || '')
+          .trim()
+          .toLowerCase()
+          .replace(/[^a-z0-9]/g, '-')
+          .replace(/-+/g, '-')
+          .replace(/^-|-$/g, '');
+      }
+      function isValidTarget(val) {
+        const clean = String(val || '').trim();
+        if (!clean || clean.length < 3 || clean.length > 45) return false;
+        return /^[a-zA-Z0-9.:-]+$/.test(clean);
+      }
+      function formatBytes(bytes) {
+        if (!Number.isFinite(bytes) || bytes <= 0) return '0 B';
+        const units = ['B', 'KB', 'MB', 'GB', 'TB'];
+        const i = Math.min(Math.floor(Math.log(bytes) / Math.log(1024)), units.length - 1);
+        const val = bytes / Math.pow(1024, i);
+        return `${val >= 100 ? val.toFixed(0) : val >= 10 ? val.toFixed(1) : val.toFixed(2)} ${units[i]}`;
+      }
+      function formatDuration(ms) {
+        if (ms < 1000) return `${Math.max(1, Math.round(ms))} ms`;
+        const sec = ms / 1000;
+        if (sec < 60) return `${sec.toFixed(2)} dtk`;
+        return `${Math.floor(sec / 60)}m ${Math.round(sec % 60)}d`;
+      }
+      function formatClock(date = new Date()) {
+        return date.toLocaleTimeString('id-ID', { hour: '2-digit', minute: '2-digit', second: '2-digit' });
+      }
+      function getFileIcon(name, mime) {
+        const ext = (name.split('.').pop() || '').toLowerCase();
+        if ((mime || '').startsWith('image/') || ['png','jpg','jpeg','gif','webp','svg'].includes(ext)) return 'fa-file-image';
+        if ((mime || '').startsWith('video/') || ['mp4','mkv','mov','avi','webm'].includes(ext)) return 'fa-file-video';
+        if ((mime || '').startsWith('audio/') || ['mp3','wav','flac','ogg','m4a'].includes(ext)) return 'fa-file-audio';
+        if (ext === 'pdf') return 'fa-file-pdf';
+        if (['zip','rar','7z','tar','gz'].includes(ext)) return 'fa-file-zipper';
+        if (['doc','docx'].includes(ext)) return 'fa-file-word';
+        if (['xls','xlsx','csv'].includes(ext)) return 'fa-file-excel';
+        if (['ppt','pptx'].includes(ext)) return 'fa-file-powerpoint';
+        if (['js','ts','html','css','json','py','php','java','cpp'].includes(ext)) return 'fa-file-code';
+        return 'fa-file-lines';
+      }
+
+      function showIpError(msg) {
+        ipErrorText.textContent = msg;
+        ipError.classList.add('show');
+        targetIpInput.classList.remove('is-error');
+        void targetIpInput.offsetWidth;
+        targetIpInput.classList.add('is-error');
+      }
+      function clearIpError() {
+        ipError.classList.remove('show');
+        targetIpInput.classList.remove('is-error');
+      }
+
+      // Deteksi IP lokal LAN lewat WebRTC ICE Candidate (opsional, tidak semua browser mengizinkan karena privasi mDNS)
+      function detectLocalIp() {
+        return new Promise((resolve) => {
+          let resolved = false;
+          const done = (ip) => {
+            if (resolved) return;
+            resolved = true;
+            resolve(ip || '');
+          };
+          const timer = setTimeout(() => done(''), 1200);
+          try {
+            const pc = new RTCPeerConnection({ iceServers: [] });
+            pc.createDataChannel('');
+            pc.onicecandidate = (evt) => {
+              if (!evt || !evt.candidate || !evt.candidate.candidate) {
+                clearTimeout(timer);
+                pc.close();
+                done('');
+                return;
+              }
+              const match = evt.candidate.candidate.match(/(192\.168\.\d+\.\d+|10\.\d+\.\d+\.\d+|172\.(1[6-9]|2\d|3[01])\.\d+\.\d+)/);
+              if (match) {
+                clearTimeout(timer);
+                pc.close();
+                done(match[1]);
+              }
+            };
+            pc.createOffer().then((offer) => pc.setLocalDescription(offer)).catch(() => {
+              clearTimeout(timer);
+              done('');
+            });
+          } catch {
+            clearTimeout(timer);
+            done('');
+          }
+        });
+      }
+
+      function updateMyAddressDisplay() {
+        state.myDisplayAddr = state.localIp || state.shortCode;
+        myIpDisplay.textContent = state.myDisplayAddr;
+        myDeviceDisplay.textContent = state.myDevice;
+        publicIpDisplay.textContent = state.publicIp ? `Jaringan: ${state.publicIp}` : 'Jaringan: Lokal';
+        ipHint.textContent = state.localIp
+          ? 'IP lokal terdeteksi. Pengirim dapat mengetik IP ini (atau kode jaringan Anda).'
+          : 'Browser menyamarkan IP lokal (mDNS). Bagikan kode 4-digit di atas ke pengirim.';
+      }
+
+      // Binary chunk framing (untuk WS mode)
+      const textEncoder = new TextEncoder();
+      const textDecoder = new TextDecoder();
+      function encodeBinaryFrame(metaObj, chunkBuffer) {
+        const metaBytes = textEncoder.encode(JSON.stringify(metaObj));
+        const chunkBytes = new Uint8Array(chunkBuffer);
+        const packet = new Uint8Array(4 + metaBytes.byteLength + chunkBytes.byteLength);
+        new DataView(packet.buffer).setUint32(0, metaBytes.byteLength, false);
+        packet.set(metaBytes, 4);
+        packet.set(chunkBytes, 4 + metaBytes.byteLength);
+        return packet.buffer;
+      }
+      function decodeBinaryFrame(arrayBuffer) {
+        const metaLength = new DataView(arrayBuffer).getUint32(0, false);
+        const meta = JSON.parse(textDecoder.decode(new Uint8Array(arrayBuffer, 4, metaLength)));
+        return { meta, chunk: arrayBuffer.slice(4 + metaLength) };
+      }
+
+      // ============================================================
+      // UI STATE UPDATE
+      // ============================================================
+      function updateConnectionUI() {
+        const isConnected = Boolean(state.peer);
+        if (isConnected) {
+          globalStatus.classList.add('is-connected');
+          globalStatusText.textContent = `Terhubung: ${state.peer.ip}`;
+          peerBanner.classList.add('show');
+          peerDeviceName.textContent = state.peer.device;
+          peerIpText.textContent = state.peer.ip;
+          dropzone.classList.remove('is-disabled');
+          pickFileBtn.disabled = false;
+          dropzoneTitle.textContent = 'Tarik & Lepas File di Sini';
+          dropzoneSubtitle.textContent = `Terhubung dengan ${state.peer.device} (${state.peer.ip}). Bebas kirim file sebanyak apa pun selama 1 jaringan.`;
+          transferStateBadge.querySelector('i').className = 'fa-solid fa-lock-open';
+          transferStateText.textContent = 'Siap Transfer';
+          connectBtn.disabled = true;
+          targetIpInput.disabled = true;
+        } else {
+          globalStatus.classList.remove('is-connected');
+          peerBanner.classList.remove('show');
+          dropzone.classList.add('is-disabled');
+          pickFileBtn.disabled = true;
+          dropzoneTitle.textContent = 'Hubungkan Perangkat Terlebih Dahulu';
+          dropzoneSubtitle.textContent = 'Setelah konfirmasi koneksi diterima, tarik & lepas file di sini atau klik tombol di bawah untuk mengirim tanpa batas.';
+          transferStateBadge.querySelector('i').className = 'fa-solid fa-lock';
+          transferStateText.textContent = 'Menunggu Koneksi';
+          connectBtn.disabled = false;
+          targetIpInput.disabled = false;
+        }
+      }
+
+      function updateFileCount() {
+        const count = state.fileRecords.length;
+        fileCountText.textContent = `${count} File`;
+        emptyState.style.display = count === 0 ? 'block' : 'none';
+      }
+
+      function createProgressCard(fileId, fileName, totalSize, directionLabel) {
+        const item = document.createElement('div');
+        item.className = 'transfer-item';
+        item.id = `prog-${fileId}`;
+        item.innerHTML = `
+          <div class="transfer-item-top">
+            <div class="transfer-file-name">
+              <i class="fa-solid ${directionLabel === 'Mengirim' ? 'fa-arrow-up-from-bracket' : 'fa-arrow-down-to-bracket'}"></i>
+              <span>${escapeHtml(fileName)}</span>
+            </div>
+            <div class="transfer-meta" id="pct-${fileId}">0%</div>
+          </div>
+          <div class="progress-track"><div class="progress-fill" id="bar-${fileId}"></div></div>
+          <div class="transfer-item-sub">
+            <span id="bytes-${fileId}">0 B / ${formatBytes(totalSize)}</span>
+            <span id="spd-${fileId}">${directionLabel}...</span>
+          </div>
+        `;
+        transferQueue.prepend(item);
+        if (window.gsap) gsap.from(item, { y: -14, opacity: 0, duration: 0.3, ease: 'power2.out' });
+      }
+
+      function updateProgressCard(fileId, loaded, total, speedBps) {
+        const pct = total > 0 ? Math.min(100, Math.round((loaded / total) * 100)) : 100;
+        const pctEl = $(`pct-${fileId}`);
+        if (!pctEl) return;
+        pctEl.textContent = `${pct}%`;
+        $(`bar-${fileId}`).style.width = `${pct}%`;
+        $(`bytes-${fileId}`).textContent = `${formatBytes(loaded)} / ${formatBytes(total)}`;
+        $(`spd-${fileId}`).textContent = `${formatBytes(speedBps)}/dtk`;
+      }
+
+      function removeProgressCard(fileId) {
+        const item = $(`prog-${fileId}`);
+        if (!item) return;
+        if (window.gsap) {
+          gsap.to(item, { opacity: 0, height: 0, paddingTop: 0, paddingBottom: 0, marginTop: 0, duration: 0.32, onComplete: () => item.remove() });
+        } else { item.remove(); }
+      }
+
+      function addFileRecord({ name, size, mime, durationMs, direction, blob = null, peerIp }) {
+        const speedBps = durationMs > 0 ? (size / (durationMs / 1000)) : size;
+        const url = blob ? URL.createObjectURL(blob) : null;
+        const timeStr = formatClock(new Date());
+        state.fileRecords.unshift({ name, size, url, direction, durationMs, timeStr });
+        updateFileCount();
+
+        const card = document.createElement('div');
+        card.className = 'file-card';
+        const dirBadge = direction === 'received'
+          ? `<span class="file-card-dir"><i class="fa-solid fa-circle-arrow-down"></i> Diterima dari ${escapeHtml(peerIp)}</span>`
+          : `<span class="file-card-dir"><i class="fa-solid fa-circle-arrow-up"></i> Terkirim ke ${escapeHtml(peerIp)}</span>`;
+
+        card.innerHTML = `
+          <div class="file-card-head">
+            <div class="file-type-icon"><i class="fa-solid ${getFileIcon(name, mime)}"></i></div>
+            <div class="file-card-info">
+              <div class="file-card-name" title="${escapeHtml(name)}">${escapeHtml(name)}</div>
+              ${dirBadge}
+            </div>
+          </div>
+          <div class="file-stats">
+            <div class="stat-box"><div class="stat-label">Ukuran</div><div class="stat-value">${formatBytes(size)}</div></div>
+            <div class="stat-box"><div class="stat-label">Waktu</div><div class="stat-value">${formatDuration(durationMs)}</div></div>
+            <div class="stat-box"><div class="stat-label">Kecepatan</div><div class="stat-value">${formatBytes(speedBps)}/s</div></div>
+          </div>
+          <div class="file-card-footer">
+            <span class="file-time"><i class="fa-regular fa-clock"></i> ${timeStr}</span>
+            ${url
+              ? `<a href="${url}" download="${escapeHtml(name)}" class="btn btn-primary btn-sm ripple-btn"><i class="fa-solid fa-download"></i><span>Unduh</span></a>`
+              : `<span class="count-badge"><i class="fa-solid fa-check"></i> Selesai</span>`}
+          </div>
+        `;
+        receivedList.insertBefore(card, receivedList.firstChild);
+        if (window.gsap) gsap.from(card, { y: 22, opacity: 0, scale: 0.96, duration: 0.45, ease: 'back.out(1.4)' });
+      }
+
+      // ============================================================
+      // TRANSPORT BOOTSTRAP (AUTO-DETECT PTERODACTYL WS / VERCEL P2P)
+      // ============================================================
+      async function bootstrap() {
+        updateMyAddressDisplay();
+        const localIpPromise = detectLocalIp();
+
+        let serverInfo = null;
+        try {
+          const res = await fetch('/api/info', { cache: 'no-store' });
+          if (res.ok) serverInfo = await res.json();
+        } catch {}
+
+        state.localIp = await localIpPromise;
+        if (serverInfo && serverInfo.clientIp) {
+          state.publicIp = serverInfo.clientIp;
+        } else {
+          // Fallback jika dibuka murni sebagai file statis tanpa /api/info
+          state.publicIp = 'lan-local';
+        }
+
+        if (serverInfo && serverInfo.wsSupported && serverInfo.mode === 'node') {
+          state.transport = 'ws';
+          modeBadgeText.textContent = 'Pterodactyl • WS';
+          initWebSocketMode();
+        } else {
+          state.transport = 'p2p';
+          modeBadgeText.textContent = 'Vercel • WebRTC';
+          initPeerJsMode();
+        }
+
+        updateMyAddressDisplay();
+      }
+
+      // ============================================================
+      // MODE 1: PTERODACTYL / NODE.JS (WEBSOCKET RELAY)
+      // ============================================================
+      function sendWs(payload) {
+        if (state.ws && state.ws.readyState === WebSocket.OPEN) {
+          state.ws.send(JSON.stringify(payload));
+        }
+      }
+
+      function initWebSocketMode() {
+        const protocol = location.protocol === 'https:' ? 'wss' : 'ws';
+        const ws = new WebSocket(`${protocol}://${location.host}`);
+        ws.binaryType = 'arraybuffer';
+        state.ws = ws;
+
+        ws.addEventListener('open', () => {
+          globalStatus.classList.add('is-online');
+          globalStatusText.textContent = 'Siap • WebSocket';
+          if (state.localIp) sendWs({ type: 'register_local_ip', localIp: state.localIp });
+          if (state.myDevice) sendWs({ type: 'update_name', name: state.myDevice });
+        });
+
+        ws.addEventListener('close', () => {
+          globalStatus.classList.remove('is-online', 'is-connected');
+          globalStatusText.textContent = 'Terputus — Mencoba ulang...';
+          if (state.peer) { state.peer = null; updateConnectionUI(); }
+          setTimeout(initWebSocketMode, 2500);
+        });
+
+        ws.addEventListener('message', (event) => {
+          if (event.data instanceof ArrayBuffer) {
+            handleIncomingWsChunk(event.data);
+            return;
+          }
+          let msg;
+          try { msg = JSON.parse(event.data); } catch { return; }
+
+          switch (msg.type) {
+            case 'welcome':
+              state.myId = msg.id;
+              state.publicIp = msg.publicIp || state.publicIp;
+              state.shortCode = msg.code || state.shortCode;
+              updateMyAddressDisplay();
+              if (state.localIp) sendWs({ type: 'register_local_ip', localIp: state.localIp });
+              break;
+
+            case 'connect_pending':
+              state.pendingRequestId = msg.requestId;
+              openModal({
+                icon: 'fa-spinner spin',
+                title: 'Menunggu Konfirmasi',
+                desc: `Permintaan koneksi telah dikirim ke ${msg.targetDevice}. Tunggu penerima menekan Terima.`,
+                highlight: msg.targetIp,
+                buttons: [{
+                  label: 'Batalkan', icon: 'fa-xmark', variant: 'btn-outline',
+                  onClick: () => {
+                    sendWs({ type: 'cancel_request', requestId: state.pendingRequestId });
+                    state.pendingRequestId = null;
+                    closeModal();
+                    showToast('Dibatalkan', 'Permintaan koneksi dibatalkan.', 'fa-ban');
+                  }
+                }]
+              });
+              break;
+
+            case 'connect_error':
+              closeModal();
+              showIpError(msg.message);
+              showToast('Gagal Terhubung', msg.message, 'fa-triangle-exclamation', 4800);
+              break;
+
+            case 'incoming_request':
+              openIncomingRequestModal({
+                device: msg.fromDevice,
+                ip: msg.fromIp,
+                onAccept: () => sendWs({ type: 'connect_response', requestId: msg.requestId, accepted: true }),
+                onReject: () => {
+                  sendWs({ type: 'connect_response', requestId: msg.requestId, accepted: false });
+                  showToast('Koneksi Ditolak', `Permintaan dari ${msg.fromIp} ditolak.`, 'fa-shield');
+                }
+              });
+              break;
+
+            case 'request_cancelled':
+              closeModal();
+              showToast('Permintaan Dibatalkan', `Pengirim (${msg.fromIp}) membatalkan permintaan koneksi.`, 'fa-circle-info');
+              break;
+
+            case 'connect_rejected':
+              state.pendingRequestId = null;
+              closeModal();
+              showToast('Ditolak Penerima', `${msg.targetDevice} (${msg.targetIp}) menolak permintaan koneksi.`, 'fa-circle-xmark', 4500);
+              break;
+
+            case 'connected':
+              state.pendingRequestId = null;
+              closeModal();
+              state.peer = { ip: msg.peerIp, device: msg.peerDevice };
+              updateConnectionUI();
+              showToast('Berhasil Terhubung!', `Sekarang terhubung dengan ${msg.peerDevice} (${msg.peerIp}). Bebas kirim file!`, 'fa-circle-check', 4200);
+              break;
+
+            case 'peer_disconnected':
+              state.peer = null;
+              state.incomingFiles.clear();
+              updateConnectionUI();
+              showToast('Koneksi Terputus', msg.reason || 'Perangkat lawan keluar.', 'fa-link-slash', 4500);
+              break;
+
+            case 'disconnected_ok':
+              state.peer = null;
+              state.incomingFiles.clear();
+              updateConnectionUI();
+              showToast('Koneksi Diputus', 'Sesi transfer telah diakhiri.', 'fa-check');
+              break;
+
+            case 'file_start':
+              handleIncomingFileStart(msg);
+              break;
+
+            case 'file_end':
+              handleIncomingFileEnd(msg);
+              break;
+          }
+        });
+      }
+
+      function handleIncomingWsChunk(arrayBuffer) {
+        let decoded;
+        try { decoded = decodeBinaryFrame(arrayBuffer); } catch { return; }
+        appendIncomingChunk(decoded.meta.fileId, decoded.chunk);
+      }
+
+      // ============================================================
+      // MODE 2: VERCEL (WEBRTC P2P VIA PEERJS — TANPA DATABASE)
+      // ============================================================
+      function buildPeerId(targetAddr) {
+        const netGroup = sanitizeForPeerId(state.publicIp || 'lan');
+        const devicePart = sanitizeForPeerId(targetAddr);
+        return `kilatlan-${netGroup}-${devicePart}`;
+      }
+
+      function initPeerJsMode() {
+        if (typeof window.Peer === 'undefined') {
+          globalStatusText.textContent = 'Memuat WebRTC...';
+          setTimeout(initPeerJsMode, 300);
+          return;
+        }
+
+        const myPeerId = buildPeerId(state.localIp || state.shortCode);
+        const peer = new window.Peer(myPeerId, {
+          debug: 0,
+          config: {
+            iceServers: [
+              { urls: 'stun:stun.l.google.com:19302' },
+              { urls: 'stun:stun1.l.google.com:19302' }
+            ]
+          }
+        });
+        state.peerClient = peer;
+
+        peer.on('open', () => {
+          globalStatus.classList.add('is-online');
+          globalStatusText.textContent = 'Siap • WebRTC P2P';
+          updateMyAddressDisplay();
+        });
+
+        peer.on('error', (err) => {
+          if (err && err.type === 'unavailable-id') {
+            // Jika IP/kode bentrok di 1 Wi-Fi, otomatis ganti ke kode unik 4-digit
+            state.localIp = '';
+            state.shortCode = String(Math.floor(1000 + Math.random() * 9000));
+            updateMyAddressDisplay();
+            try { peer.destroy(); } catch {}
+            setTimeout(initPeerJsMode, 250);
+            return;
+          }
+          if (err && err.type === 'peer-unavailable') {
+            state.isAwaitingApproval = false;
+            closeModal();
+            const msg = 'Perangkat tidak ditemukan di jaringan Wi-Fi yang sama. Pastikan IP / kode sudah benar dan halaman terbuka di perangkat penerima.';
+            showIpError(msg);
+            showToast('Tidak Ditemukan', msg, 'fa-triangle-exclamation', 4800);
+            return;
+          }
+          if (err && err.type === 'network') {
+            globalStatus.classList.remove('is-online');
+            globalStatusText.textContent = 'Jaringan P2P Terputus';
+            return;
+          }
+          showToast('Info Koneksi', 'Terjadi kendala pada jalur WebRTC. Coba ulangi beberapa saat lagi.', 'fa-triangle-exclamation');
+        });
+
+        peer.on('disconnected', () => {
+          globalStatus.classList.remove('is-online');
+          globalStatusText.textContent = 'Menyambung ulang...';
+          try { peer.reconnect(); } catch {}
+        });
+
+        peer.on('connection', (conn) => {
+          attachP2pHandlers(conn, 'incoming');
+        });
+      }
+
+      function attachP2pHandlers(conn, direction) {
+        conn.on('open', () => {
+          if (direction === 'outgoing') {
+            state.pendingConn = conn;
+            state.isAwaitingApproval = true;
+            conn.send({
+              type: 'connect_request',
+              fromIp: state.myDisplayAddr,
+              fromPublicIp: state.publicIp,
+              fromDevice: state.myDevice
+            });
+            openModal({
+              icon: 'fa-spinner spin',
+              title: 'Menunggu Konfirmasi',
+              desc: 'Permintaan koneksi telah dikirim melalui jalur P2P. Tunggu perangkat penerima menekan Terima.',
+              highlight: targetIpInput.value.trim(),
+              buttons: [{
+                label: 'Batalkan', icon: 'fa-xmark', variant: 'btn-outline',
+                onClick: () => {
+                  try { conn.send({ type: 'request_cancelled', fromIp: state.myDisplayAddr }); } catch {}
+                  try { conn.close(); } catch {}
+                  state.pendingConn = null;
+                  state.isAwaitingApproval = false;
+                  closeModal();
+                  showToast('Dibatalkan', 'Permintaan koneksi dibatalkan.', 'fa-ban');
+                }
+              }]
+            });
+          }
+        });
+
+        conn.on('data', (data) => {
+          // Binary chunk dari PeerJS DataChannel
+          if (data && typeof data === 'object' && data.type === 'file_chunk') {
+            appendIncomingChunk(data.fileId, data.chunk);
+            return;
+          }
+          if (!data || typeof data !== 'object' || !data.type) return;
+
+          switch (data.type) {
+            case 'connect_request':
+              if (state.peer) {
+                conn.send({ type: 'connect_error', message: 'Perangkat penerima sedang terhubung dengan sesi lain.' });
+                setTimeout(() => conn.close(), 200);
+                return;
+              }
+              if (data.fromPublicIp && state.publicIp && data.fromPublicIp !== state.publicIp) {
+                conn.send({ type: 'connect_error', message: 'Kedua perangkat harus berada di 1 jaringan Wi-Fi / LAN yang sama.' });
+                setTimeout(() => conn.close(), 200);
+                return;
+              }
+              openIncomingRequestModal({
+                device: data.fromDevice || 'Perangkat Pengirim',
+                ip: data.fromIp || 'LAN',
+                onAccept: () => {
+                  state.p2pConn = conn;
+                  state.peer = { ip: data.fromIp || 'LAN', device: data.fromDevice || 'Perangkat Pengirim' };
+                  conn.send({
+                    type: 'connect_response',
+                    accepted: true,
+                    targetIp: state.myDisplayAddr,
+                    targetDevice: state.myDevice
+                  });
+                  updateConnectionUI();
+                  showToast('Berhasil Terhubung!', `Terhubung P2P dengan ${state.peer.device} (${state.peer.ip}).`, 'fa-circle-check', 4200);
+                },
+                onReject: () => {
+                  conn.send({
+                    type: 'connect_response',
+                    accepted: false,
+                    targetIp: state.myDisplayAddr,
+                    targetDevice: state.myDevice
+                  });
+                  setTimeout(() => conn.close(), 180);
+                  showToast('Koneksi Ditolak', `Permintaan dari ${data.fromIp} ditolak.`, 'fa-shield');
+                }
+              });
+              break;
+
+            case 'request_cancelled':
+              closeModal();
+              showToast('Permintaan Dibatalkan', `Pengirim (${data.fromIp || 'LAN'}) membatalkan koneksi.`, 'fa-circle-info');
+              break;
+
+            case 'connect_error':
+              state.isAwaitingApproval = false;
+              state.pendingConn = null;
+              closeModal();
+              showIpError(data.message);
+              showToast('Gagal Terhubung', data.message, 'fa-triangle-exclamation', 4800);
+              break;
+
+            case 'connect_response':
+              state.isAwaitingApproval = false;
+              state.pendingConn = null;
+              closeModal();
+              if (!data.accepted) {
+                showToast('Ditolak Penerima', `${data.targetDevice || 'Penerima'} (${data.targetIp || ''}) menolak permintaan koneksi.`, 'fa-circle-xmark', 4500);
+                try { conn.close(); } catch {}
+                return;
+              }
+              state.p2pConn = conn;
+              state.peer = { ip: data.targetIp || 'LAN', device: data.targetDevice || 'Perangkat Penerima' };
+              updateConnectionUI();
+              showToast('Berhasil Terhubung!', `Terhubung P2P dengan ${state.peer.device} (${state.peer.ip}).`, 'fa-circle-check', 4200);
+              break;
+
+            case 'peer_disconnected':
+              if (state.p2pConn === conn) {
+                state.p2pConn = null;
+                state.peer = null;
+                state.incomingFiles.clear();
+                updateConnectionUI();
+                showToast('Koneksi Terputus', data.reason || 'Perangkat lawan memutus koneksi.', 'fa-link-slash', 4500);
+              }
+              break;
+
+            case 'file_start':
+              handleIncomingFileStart(data);
+              break;
+
+            case 'file_end':
+              handleIncomingFileEnd(data);
+              break;
+          }
+        });
+
+        conn.on('close', () => {
+          if (state.pendingConn === conn) {
+            state.pendingConn = null;
+            state.isAwaitingApproval = false;
+            closeModal();
+          }
+          if (state.p2pConn === conn) {
+            state.p2pConn = null;
+            state.peer = null;
+            state.incomingFiles.clear();
+            updateConnectionUI();
+            showToast('Koneksi Terputus', 'Perangkat lawan menutup halaman atau keluar dari jaringan.', 'fa-link-slash', 4500);
+          }
+        });
+      }
+
+      // ============================================================
+      // SHARED MODAL & FILE TRANSFER HANDLERS
+      // ============================================================
+      function openIncomingRequestModal({ device, ip, onAccept, onReject }) {
+        openModal({
+          icon: 'fa-handshake',
+          title: 'Konfirmasi Koneksi Masuk',
+          desc: `${device} ingin terhubung dengan perangkat Anda untuk transfer file dalam 1 jaringan.`,
+          highlight: `IP / Kode Pengirim: ${ip}`,
+          buttons: [
+            {
+              label: 'Tolak', icon: 'fa-xmark', variant: 'btn-outline',
+              onClick: () => { closeModal(); if (onReject) onReject(); }
+            },
+            {
+              label: 'Terima', icon: 'fa-check', variant: 'btn-primary',
+              onClick: () => { closeModal(); if (onAccept) onAccept(); }
+            }
+          ]
+        });
+      }
+
+      function handleIncomingFileStart(meta) {
+        state.incomingFiles.set(meta.fileId, {
+          meta,
+          chunks: [],
+          receivedBytes: 0,
+          startTime: performance.now()
+        });
+        createProgressCard(meta.fileId, meta.name, meta.size, 'Menerima');
+      }
+
+      function appendIncomingChunk(fileId, chunkData) {
+        const entry = state.incomingFiles.get(fileId);
+        if (!entry) return;
+        const size = chunkData.byteLength !== undefined ? chunkData.byteLength : (chunkData.size || 0);
+        entry.chunks.push(chunkData);
+        entry.receivedBytes += size;
+        const elapsedSec = Math.max(0.001, (performance.now() - entry.startTime) / 1000);
+        updateProgressCard(fileId, entry.receivedBytes, entry.meta.size, entry.receivedBytes / elapsedSec);
+      }
+
+      function handleIncomingFileEnd(msg) {
+        const entry = state.incomingFiles.get(msg.fileId);
+        if (!entry) return;
+        const elapsedMs = Math.max(1, performance.now() - entry.startTime);
+        const blob = new Blob(entry.chunks, { type: entry.meta.mime || 'application/octet-stream' });
+        state.incomingFiles.delete(msg.fileId);
+        removeProgressCard(msg.fileId);
+        addFileRecord({
+          name: entry.meta.name,
+          size: entry.meta.size,
+          mime: entry.meta.mime,
+          durationMs: elapsedMs,
+          direction: 'received',
+          blob,
+          peerIp: state.peer ? state.peer.ip : 'LAN'
+        });
+        showToast('File Diterima!', `${entry.meta.name} (${formatBytes(entry.meta.size)}) dalam ${formatDuration(elapsedMs)}`, 'fa-file-circle-check', 4500);
+      }
+
+      async function sendFiles(fileList) {
+        if (!state.peer) {
+          showToast('Belum Terhubung', 'Hubungkan perangkat penerima terlebih dahulu.', 'fa-lock');
+          return;
+        }
+        for (const file of Array.from(fileList || [])) {
+          if (!state.peer) break;
+          await sendSingleFile(file);
+        }
+      }
+
+      async function sendSingleFile(file) {
+        const fileId = `${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 7)}`;
+        const startedAt = performance.now();
+        const isWs = state.transport === 'ws';
+        const chunkSize = isWs ? WS_CHUNK_SIZE : P2P_CHUNK_SIZE;
+
+        createProgressCard(fileId, file.name, file.size, 'Mengirim');
+        const startPayload = {
+          type: 'file_start',
+          fileId,
+          name: file.name,
+          size: file.size,
+          mime: file.type || 'application/octet-stream'
+        };
+
+        if (isWs) {
+          sendWs(startPayload);
+        } else if (state.p2pConn && state.p2pConn.open) {
+          state.p2pConn.send(startPayload);
+        } else {
+          removeProgressCard(fileId);
+          return;
+        }
+
+        let offset = 0;
+        while (offset < file.size) {
+          if (!state.peer) { removeProgressCard(fileId); return; }
+
+          if (isWs) {
+            if (!state.ws || state.ws.readyState !== WebSocket.OPEN) { removeProgressCard(fileId); return; }
+            while (state.ws.bufferedAmount > 4 * 1024 * 1024) {
+              await new Promise((r) => setTimeout(r, 18));
+            }
+            const buffer = await file.slice(offset, offset + chunkSize).arrayBuffer();
+            state.ws.send(encodeBinaryFrame({ fileId, offset }, buffer));
+            offset += buffer.byteLength;
+          } else {
+            if (!state.p2pConn || !state.p2pConn.open) { removeProgressCard(fileId); return; }
+            const dc = state.p2pConn.dataChannel;
+            while (dc && dc.bufferedAmount > 1024 * 1024) {
+              await new Promise((r) => setTimeout(r, 16));
+            }
+            const buffer = await file.slice(offset, offset + chunkSize).arrayBuffer();
+            state.p2pConn.send({ type: 'file_chunk', fileId, offset, chunk: buffer });
+            offset += buffer.byteLength;
+          }
+
+          const elapsedSec = Math.max(0.001, (performance.now() - startedAt) / 1000);
+          updateProgressCard(fileId, offset, file.size, offset / elapsedSec);
+        }
+
+        const totalMs = Math.max(1, performance.now() - startedAt);
+        const endPayload = { type: 'file_end', fileId, durationMs: totalMs };
+        if (isWs) sendWs(endPayload);
+        else if (state.p2pConn && state.p2pConn.open) state.p2pConn.send(endPayload);
+
+        removeProgressCard(fileId);
+        addFileRecord({
+          name: file.name,
+          size: file.size,
+          mime: file.type,
+          durationMs: totalMs,
+          direction: 'sent',
+          blob: null,
+          peerIp: state.peer ? state.peer.ip : 'LAN'
+        });
+        showToast('File Terkirim!', `${file.name} (${formatBytes(file.size)}) dalam ${formatDuration(totalMs)}`, 'fa-paper-plane');
+      }
+
+      // ============================================================
+      // EVENT LISTENERS
+      // ============================================================
+      copyIpBtn.addEventListener('click', async () => {
+        if (!state.myDisplayAddr) return;
+        try {
+          await navigator.clipboard.writeText(state.myDisplayAddr);
+          showToast('Berhasil Disalin!', `Alamat ${state.myDisplayAddr} siap dibagikan ke pengirim.`, 'fa-copy');
+        } catch {
+          showToast('Salin Manual', `IP / Kode Anda adalah ${state.myDisplayAddr}`, 'fa-circle-info');
+        }
+      });
+
+      let nameDebounce = null;
+      deviceNameInput.addEventListener('input', () => {
+        clearTimeout(nameDebounce);
+        nameDebounce = setTimeout(() => {
+          const val = deviceNameInput.value.trim();
+          if (val) {
+            state.myDevice = val;
+            myDeviceDisplay.textContent = val;
+            if (state.transport === 'ws') sendWs({ type: 'update_name', name: val });
+          }
+        }, 300);
+      });
+
+      targetIpInput.addEventListener('input', clearIpError);
+
+      connectForm.addEventListener('submit', (e) => {
+        e.preventDefault();
+        clearIpError();
+        const target = targetIpInput.value.trim();
+
+        if (!target) {
+          showIpError('IP atau kode perangkat penerima wajib diisi terlebih dahulu.');
+          return;
+        }
+        if (!isValidTarget(target)) {
+          showIpError('Format tidak valid. Masukkan IP lokal (contoh: 192.168.1.15) atau kode 4-digit.');
+          return;
+        }
+        if (target.toLowerCase() === String(state.myDisplayAddr).toLowerCase()) {
+          showIpError('Tidak bisa menghubungkan perangkat ke IP / kode sendiri.');
+          return;
+        }
+
+        const customName = deviceNameInput.value.trim();
+        if (customName) state.myDevice = customName;
+
+        if (state.transport === 'ws') {
+          if (!state.ws || state.ws.readyState !== WebSocket.OPEN) {
+            showIpError('Belum terhubung ke server WebSocket.');
+            return;
+          }
+          if (customName) sendWs({ type: 'update_name', name: customName });
+          sendWs({ type: 'connect_request', targetIp: target });
+        } else if (state.transport === 'p2p') {
+          if (!state.peerClient || state.peerClient.disconnected) {
+            showIpError('Jalur WebRTC P2P belum siap. Tunggu beberapa detik.');
+            return;
+          }
+          const targetPeerId = buildPeerId(target);
+          const conn = state.peerClient.connect(targetPeerId, { reliable: true });
+          attachP2pHandlers(conn, 'outgoing');
+        } else {
+          showIpError('Sistem masih mendeteksi mode jaringan. Tunggu sebentar.');
+        }
+      });
+
+      disconnectBtn.addEventListener('click', () => {
+        if (!state.peer) return;
+        openModal({
+          icon: 'fa-link-slash',
+          title: 'Putus Koneksi?',
+          desc: `Apakah Anda yakin ingin memutus koneksi dengan ${state.peer.device}?`,
+          highlight: state.peer.ip,
+          buttons: [
+            { label: 'Batal', variant: 'btn-outline', onClick: closeModal },
+            {
+              label: 'Ya, Putus', icon: 'fa-power-off', variant: 'btn-primary',
+              onClick: () => {
+                closeModal();
+                if (state.transport === 'ws') {
+                  sendWs({ type: 'disconnect_peer' });
+                } else if (state.p2pConn) {
+                  try { state.p2pConn.send({ type: 'peer_disconnected', reason: `Koneksi diputus oleh ${state.myDevice} (${state.myDisplayAddr}).` }); } catch {}
+                  try { state.p2pConn.close(); } catch {}
+                  state.p2pConn = null;
+                  state.peer = null;
+                  updateConnectionUI();
+                  showToast('Koneksi Diputus', 'Sesi transfer telah diakhiri.', 'fa-check');
+                }
+              }
+            }
+          ]
+        });
+      });
+
+      pickFileBtn.addEventListener('click', (e) => { e.stopPropagation(); if (state.peer) fileInput.click(); });
+      dropzone.addEventListener('click', () => {
+        if (!state.peer) {
+          showToast('Belum Terhubung', 'Masukkan IP / kode penerima dan tunggu konfirmasi terlebih dahulu.', 'fa-circle-info');
+          return;
+        }
+        fileInput.click();
+      });
+      fileInput.addEventListener('change', () => {
+        if (fileInput.files && fileInput.files.length > 0) { sendFiles(fileInput.files); fileInput.value = ''; }
+      });
+
+      ['dragenter', 'dragover'].forEach((evt) => {
+        dropzone.addEventListener(evt, (e) => { e.preventDefault(); if (state.peer) dropzone.classList.add('is-dragover'); });
+      });
+      ['dragleave', 'drop'].forEach((evt) => {
+        dropzone.addEventListener(evt, (e) => { e.preventDefault(); dropzone.classList.remove('is-dragover'); });
+      });
+      dropzone.addEventListener('drop', (e) => {
+        if (!state.peer) {
+          showToast('Belum Terhubung', 'Hubungkan perangkat penerima terlebih dahulu sebelum mengirim file.', 'fa-lock');
+          return;
+        }
+        if (e.dataTransfer && e.dataTransfer.files.length > 0) sendFiles(e.dataTransfer.files);
+      });
+
+      clearHistoryBtn.addEventListener('click', () => {
+        if (state.fileRecords.length === 0) {
+          showToast('Sudah Kosong', 'Belum ada riwayat transfer untuk dibersihkan.', 'fa-circle-info');
+          return;
+        }
+        openModal({
+          icon: 'fa-trash-can',
+          title: 'Bersihkan Riwayat?',
+          desc: 'Semua daftar file yang tampil di layar ini akan dihapus dari memori browser.',
+          buttons: [
+            { label: 'Batal', variant: 'btn-outline', onClick: closeModal },
+            {
+              label: 'Bersihkan', icon: 'fa-check', variant: 'btn-primary',
+              onClick: () => {
+                state.fileRecords.forEach((r) => { if (r.url) URL.revokeObjectURL(r.url); });
+                state.fileRecords = [];
+                Array.from(receivedList.querySelectorAll('.file-card')).forEach((el) => el.remove());
+                updateFileCount();
+                closeModal();
+                showToast('Riwayat Dibersihkan', 'Semua daftar file telah dikosongkan.', 'fa-broom');
+              }
+            }
+          ]
+        });
+      });
+
+      customModal.addEventListener('click', (e) => {
+        if (e.target === customModal && !state.pendingRequestId && !state.isAwaitingApproval) closeModal();
+      });
+
+      window.addEventListener('DOMContentLoaded', () => {
+        initAnimations();
+        updateConnectionUI();
+        updateFileCount();
+        bootstrap();
+      });
+    })();
+  </script>
+</body>
+</html>
