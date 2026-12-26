@@ -837,6 +837,26 @@
                 aria-label="Muncul di radar"
               ></button>
             </div>
+            <div class="setting-switch-card" id="multiInCard" style="margin-top:12px">
+              <div class="switch-info">
+                <div class="switch-icon"><i class="fa-solid fa-download"></i></div>
+                <div>
+                  <div class="switch-title">Multi Pengirim</div>
+                  <div class="switch-desc">Terima file dari banyak pengirim sekaligus.</div>
+                </div>
+              </div>
+              <button type="button" class="custom-switch" id="multiInToggle" role="switch" aria-checked="false" aria-label="Multi Pengirim"></button>
+            </div>
+            <div class="setting-switch-card" id="multiOutCard" style="margin-top:12px">
+              <div class="switch-info">
+                <div class="switch-icon"><i class="fa-solid fa-upload"></i></div>
+                <div>
+                  <div class="switch-title">Multi Penerima</div>
+                  <div class="switch-desc">Kirim file ke banyak penerima sekaligus.</div>
+                </div>
+              </div>
+              <button type="button" class="custom-switch" id="multiOutToggle" role="switch" aria-checked="false" aria-label="Multi Penerima"></button>
+            </div>
 
             <div class="radar-side-head">
               <div style="font-size:0.9rem; font-weight:800; display:flex; align-items:center; gap:7px;">
@@ -920,6 +940,7 @@
           </div>
         </form>
 
+        <div id="peerList" style="display:none;margin-bottom:12px"></div>
         <div class="peer-banner" id="peerBanner">
           <div class="peer-info">
             <div class="peer-avatar"><i class="fa-solid fa-laptop-code"></i></div>
@@ -1069,6 +1090,9 @@
         pendingRequestId: null,
         pendingConn: null,
         incomingFiles: new Map(),
+        peers: new Map(),
+        multiIn: false,
+        multiOut: false,
         fileRecords: []
       };
 
@@ -1419,7 +1443,7 @@
 
         const total = state.radarDevices.length;
         state.radarDevices.forEach((dev, index) => {
-          const isCurrentPeer = state.peer && (state.peer.id === dev.id || state.peer.code === dev.code);
+          const isCurrentPeer = state.peer && (state.peers.has(dev.id) || state.peer.id === dev.id || state.peer.code === dev.code);
           const iconClass = getDeviceIconClass(dev.deviceType, dev.device);
 
           // Deterministic radial position on the radar screen
@@ -1479,7 +1503,7 @@
       }
 
       function requestConnectToRadarDevice(dev) {
-        if (state.peer) {
+        if (state.peer && (!state.multiOut || state.peers.has(dev.id))) {
           showToast('Sudah Terhubung', 'Putus koneksi aktif terlebih dahulu sebelum memilih perangkat lain.', 'fa-circle-info');
           return;
         }
@@ -1597,9 +1621,65 @@
         el.classList.add(icon[detectedDevice.type] || 'fa-laptop');
       });
 
+      // ================= MODE MULTI =================
+      for (const key of ['multiIn', 'multiOut']) {
+        const btn = $(`${key}Toggle`);
+        try { state[key] = localStorage.getItem(`kilatlan_${key}`) === 'true'; } catch {}
+        btn.setAttribute('aria-checked', String(state[key]));
+        btn.addEventListener('click', () => {
+          state[key] = !state[key];
+          btn.setAttribute('aria-checked', String(state[key]));
+          try { localStorage.setItem(`kilatlan_${key}`, String(state[key])); } catch {}
+          sendMulti();
+          updateConnectionUI();
+        });
+      }
+      function sendMulti() {
+        if (state.mode === 'node') sendWs({ type: 'set_multi', multiIn: state.multiIn, multiOut: state.multiOut });
+      }
+      function clearPeers() {
+        state.peers.clear();
+        state.peer = null;
+        state.incomingFiles.clear();
+      }
+
+      // ================= SAKLAR PER PERANGKAT =================
+      function renderPeerList() {
+        const box = $('peerList');
+        const peers = [...state.peers.values()];
+        const show = peers.length && (state.multiIn || state.multiOut || peers.length > 1 || peers.some((p) => p.off));
+        box.style.display = show ? 'block' : 'none';
+        box.innerHTML = !show ? '' : peers.map((p) => `
+          <div class="setting-switch-card" style="margin-bottom:8px">
+            <div class="switch-info"><div>
+              <div class="switch-title">${escapeHtml(p.device)}</div>
+              <div class="switch-desc">${escapeHtml(p.code)} • ${p.off ? 'Nonaktif' : p.mutedMe ? 'Menonaktifkan Anda' : 'Aktif'}</div>
+            </div></div>
+            <button type="button" class="custom-switch" role="switch" aria-checked="${!p.off}" aria-label="Aktifkan ${escapeHtml(p.device)}" data-peer="${escapeHtml(p.id)}"></button>
+          </div>`).join('');
+      }
+      $('peerList').addEventListener('click', (e) => {
+        const btn = e.target.closest('[data-peer]');
+        const p = btn && state.peers.get(btn.dataset.peer);
+        if (!p) return;
+        p.off = !p.off;
+        sendWs({ type: 'set_peer_enabled', peerId: p.id, enabled: !p.off });
+        renderPeerList();
+      });
+
       // ================= UI UPDATES =================
       function updateConnectionUI() {
         const isConnected = Boolean(state.peer);
+        renderPeerList();
+        if (state.mode === 'vercel') ['multiInCard', 'multiOutCard'].forEach((id) => { $(id).style.display = 'none'; });
+        queueMicrotask(() => {
+          if (state.peers.size < 2) return;
+          const names = [...state.peers.values()].map((p) => p.device).join(', ');
+          globalStatusText.textContent = `Terhubung: ${state.peers.size} perangkat`;
+          peerDeviceName.textContent = `${state.peers.size} perangkat`;
+          peerIpText.textContent = names;
+          dropzoneSubtitle.textContent = `File akan dikirim ke semua: ${names}.`;
+        });
         if (isConnected) {
           globalStatus.classList.add('is-connected');
           globalStatusText.textContent = `Terhubung: ${peerAddress()}`;
@@ -1612,8 +1692,8 @@
           dropzoneSubtitle.textContent = `Terhubung dengan ${state.peer.device}. Bebas kirim file sebanyak apa pun selama 1 jaringan.`;
           transferStateBadge.querySelector('i').className = 'fa-solid fa-lock-open';
           transferStateText.textContent = 'Siap Transfer';
-          connectBtn.disabled = true;
-          targetIpInput.disabled = true;
+          connectBtn.disabled = !state.multiOut;
+          targetIpInput.disabled = !state.multiOut;
         } else {
           globalStatus.classList.remove('is-connected');
           if (globalStatusText.textContent.startsWith('Terhubung')) {
@@ -1738,7 +1818,7 @@
         ws.addEventListener('close', () => {
           globalStatus.classList.remove('is-online', 'is-connected');
           globalStatusText.textContent = 'Terputus — Mencoba ulang...';
-          if (state.peer) { state.peer = null; updateConnectionUI(); }
+          if (state.peer) { clearPeers(); updateConnectionUI(); }
           setTimeout(startNodeWebSocket, 2200);
         });
 
@@ -1767,6 +1847,7 @@
               showIdentity('');
               // Sinkronisasi preferensi saklar radar tersimpan
               sendWs({ type: 'radar_toggle', visible: state.radarVisible });
+              sendMulti();
               triggerRadarPing();
               lanIpPromise.then((ip) => {
                 if (!ip) return;
@@ -1852,20 +1933,27 @@
                 device: msg.peerDevice,
                 role: msg.role
               };
+              state.peers.set(msg.peerId, state.peer);
               updateConnectionUI();
               showToast('Berhasil Terhubung!', `Terhubung dengan ${msg.peerDevice}. Bebas kirim file!`, 'fa-circle-check', 4200);
               break;
 
+            case 'peer_muted': {
+              const p = state.peers.get(msg.peerId);
+              if (p) { p.mutedMe = msg.muted; renderPeerList(); }
+              break;
+            }
+
             case 'peer_disconnected':
-              state.peer = null;
-              state.incomingFiles.clear();
+              state.peers.delete(msg.peerId);
+              state.peer = [...state.peers.values()].pop() || null;
+              if (!state.peer) state.incomingFiles.clear();
               updateConnectionUI();
               showToast('Koneksi Terputus', msg.reason || 'Perangkat lawan keluar.', 'fa-link-slash', 4500);
               break;
 
             case 'disconnected_ok':
-              state.peer = null;
-              state.incomingFiles.clear();
+              clearPeers();
               updateConnectionUI();
               showToast('Koneksi Diputus', 'Sesi transfer telah diakhiri.', 'fa-check');
               break;
@@ -2169,6 +2257,10 @@
       }
 
       async function sendFiles(fileList) {
+        if (state.peers.size && ![...state.peers.values()].some((p) => !p.off && !p.mutedMe)) {
+          showToast('Tidak Ada Perangkat Aktif', 'Aktifkan minimal satu perangkat untuk mengirim file.', 'fa-circle-info');
+          return;
+        }
         if (!state.peer) {
           showToast('Belum Terhubung', 'Pilih perangkat di radar atau masukkan IP/kode penerima terlebih dahulu.', 'fa-lock');
           return;
@@ -2293,7 +2385,7 @@
         openModal({
           icon: 'fa-link-slash',
           title: 'Putus Koneksi?',
-          desc: `Apakah Anda yakin ingin memutus koneksi dengan ${state.peer.device}?`,
+          desc: `Apakah Anda yakin ingin memutus koneksi dengan ${state.peers.size > 1 ? `semua (${state.peers.size}) perangkat` : state.peer.device}?`,
           highlight: state.peer.code || state.peer.ip,
           buttons: [
             { label: 'Batal', variant: 'btn-outline', onClick: closeModal },
