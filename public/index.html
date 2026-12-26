@@ -596,8 +596,11 @@
     .peer-banner.show { display: flex; }
     .peer-actions { display: flex; align-items: center; flex-wrap: wrap; gap: 10px 14px; }
     .peer-row { display: flex; align-items: center; justify-content: space-between; gap: 10px; font-size: 0.85rem; font-weight: 700; }
-    #peerList.many { flex-basis: 100%; }
+    #peerList.many { width: 100%; }
     #peerList.many .peer-row { padding-top: 10px; border-top: 1px solid var(--border-strong); margin-top: 10px; }
+    .peer-head { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px; width: 100%; }
+    .peer-head .peer-info { flex: 1; min-width: 0; }
+    .peer-status { font-size: 0.82rem; font-weight: 700; color: var(--text-muted); }
     .peer-info { display: flex; align-items: center; gap: 12px; }
     .peer-avatar { width: 44px; height: 44px; border-radius: 13px; background: var(--primary); color: var(--primary-contrast); display: grid; place-items: center; font-size: 1.2rem; }
     .peer-name { font-weight: 800; font-size: 0.98rem; }
@@ -945,18 +948,21 @@
         </form>
 
         <div class="peer-banner" id="peerBanner">
+          <div class="peer-head">
           <div class="peer-info">
             <div class="peer-avatar"><i class="fa-solid fa-laptop-code"></i></div>
             <div>
               <div class="peer-name" id="peerDeviceName">Perangkat Terhubung</div>
               <div class="peer-ip" id="peerIpText">0.0.0.0</div>
+              <div class="peer-status" id="peerStatus"></div>
             </div>
+          </div>
+            <div id="peerList" style="display:none"></div>
           </div>
           <div class="peer-actions">
           <button type="button" class="btn btn-outline btn-sm ripple-btn" id="disconnectBtn">
             <i class="fa-solid fa-link-slash"></i><span>Putus</span>
           </button>
-            <div id="peerList" style="display:none"></div>
           </div>
         </div>
       </div>
@@ -1658,12 +1664,12 @@
         const many = peers.length > 1;
         box.classList.toggle('many', many);
         // banyak perangkat: tombol Putus di atas, lalu satu baris per perangkat
-        box.parentElement.style.width = many ? '100%' : '';
+        const label = (p) => p.off ? 'Nonaktif' : p.mutedMe ? 'Menonaktifkan Anda' : 'Aktif';
+        $('peerStatus').textContent = show && !many ? label(peers[0]) : '';
         box.innerHTML = !show ? '' : peers.map((p) => {
-          const status = p.off ? 'Nonaktif' : p.mutedMe ? 'Menonaktifkan Anda' : 'Aktif';
           return `
           <div class="peer-row">
-            <span>${many ? `${escapeHtml(p.device)} (${escapeHtml(p.code)}) • ` : ''}${status}</span>
+            ${many ? `<span>${escapeHtml(p.device)} (${escapeHtml(p.code)})<span class="peer-status" style="display:block">${label(p)}</span></span>` : ''}
             <button type="button" class="custom-switch" role="switch" aria-checked="${!p.off}" aria-label="Aktifkan ${escapeHtml(p.device)}" data-peer="${escapeHtml(p.id)}"></button>
           </div>`;
         }).join('');
