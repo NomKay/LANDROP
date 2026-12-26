@@ -692,6 +692,11 @@
       .theme-toggle { padding: 10px 12px; }
     }
     .ip-hint { font-size: 0.76rem; color: var(--text-muted); margin-top: 4px; line-height: 1.4; }
+    .status-link { font-size: 0.95rem; color: var(--text-muted); }
+    .status-link.on { display: none; }
+    .status-pill.is-online .status-link { color: var(--primary); }
+    .status-pill.is-connected .status-link.off { display: none; }
+    .status-pill.is-connected .status-link.on { display: inline-block; }
   </style>
 </head>
 <body>
@@ -721,7 +726,7 @@
       </a>
       <div class="nav-actions">
         <div class="status-pill" id="globalStatus">
-          <span class="status-dot"></span>
+          <i class="status-link off fa-solid fa-link-slash" title="Belum terhubung"></i><i class="status-link on fa-solid fa-link" title="Terhubung"></i>
           <span class="status-text" id="globalStatusText">Mendeteksi Mode...</span>
         </div>
         <button type="button" class="theme-toggle" id="themeToggle" aria-label="Ganti Tema">
@@ -862,7 +867,7 @@
             <div class="ip-value" id="myIpDisplay">...</div>
             <div class="ip-hint" id="ipHint">Mendeteksi jaringan lokal Anda...</div>
             <div class="device-meta">
-              <span class="meta-chip"><i class="fa-solid fa-laptop"></i><span id="myDeviceDisplay">Mendeteksi...</span></span>
+              <span class="meta-chip"><i class="fa-solid fa-laptop" data-my-device></i><span id="myDeviceDisplay">Mendeteksi...</span></span>
               <span class="meta-chip"><i class="fa-solid fa-globe"></i><span id="publicIpDisplay">IP: ...</span></span>
             </div>
           </div>
@@ -876,7 +881,7 @@
             <i class="fa-solid fa-tag"></i><span>Nama Perangkat di Radar</span>
           </label>
           <div class="input-wrap">
-            <i class="fa-solid fa-mobile-screen"></i>
+            <i class="fa-solid fa-mobile-screen" data-my-device></i>
             <input type="text" id="deviceNameInput" class="custom-input" maxlength="32" placeholder="Contoh: Laptop Budi / HP Andi" autocomplete="off" />
           </div>
         </div>
@@ -1572,6 +1577,13 @@
         if (state.peerConn) try { state.peerConn.send({ __type: 'disconnect' }); } catch {}
       });
 
+      // Ikon mengikuti jenis perangkat ini
+      document.querySelectorAll('[data-my-device]').forEach((el) => {
+        const icon = { mobile: 'fa-mobile-screen-button', tablet: 'fa-tablet-screen-button', laptop: 'fa-laptop', desktop: 'fa-laptop' };
+        el.classList.remove('fa-laptop', 'fa-mobile-screen');
+        el.classList.add(icon[detectedDevice.type] || 'fa-laptop');
+      });
+
       // ================= UI UPDATES =================
       function updateConnectionUI() {
         const isConnected = Boolean(state.peer);
@@ -1593,7 +1605,7 @@
           globalStatus.classList.remove('is-connected');
           if (globalStatusText.textContent.startsWith('Terhubung')) {
             globalStatusText.textContent = globalStatus.classList.contains('is-online')
-              ? (state.mode === 'node' ? 'Siap • Mode WS' : 'Siap • WebRTC') : 'Terputus';
+              ? (state.mode === 'node' ? `Siap • ${state.host || 'Node'}` : 'Siap • WebRTC') : 'Terputus';
           }
           peerBanner.classList.remove('show');
           dropzone.classList.add('is-disabled');
@@ -1706,8 +1718,8 @@
 
         ws.addEventListener('open', () => {
           globalStatus.classList.add('is-online');
-          globalStatusText.textContent = 'Siap • Mode WS';
-          modeBadgeText.textContent = 'Node • WS';
+          globalStatusText.textContent = `Siap • ${state.host || 'Node'}`;
+          modeBadgeText.textContent = `${state.host || 'Node'} • WS`;
         });
 
         ws.addEventListener('close', () => {
@@ -2353,8 +2365,9 @@
           const res = await fetch('/api/info', { cache: 'no-store' });
           if (res.ok) {
             const info = await res.json();
-            if (!location.hostname.endsWith('.vercel.app') && (info.mode === 'node' || info.wsSupported)) {
+            if (info.mode === 'node' || info.wsSupported) {
               state.mode = 'node';
+              if (res.headers.get('x-vercel-id') || info.platform === 'vercel' || location.hostname.endsWith('.vercel.app')) state.host = 'Vercel';
               startNodeWebSocket();
               return;
             }
