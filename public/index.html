@@ -691,6 +691,7 @@
       .theme-toggle span { display: none; }
       .theme-toggle { padding: 10px 12px; }
     }
+    .ip-hint { font-size: 0.76rem; color: var(--text-muted); margin-top: 4px; line-height: 1.4; }
   </style>
 </head>
 <body>
@@ -856,12 +857,13 @@
         </div>
 
         <div class="ip-display-box">
-          <div>
+          <div style="min-width:0;">
             <div class="ip-label">IP / Kode Perangkat Anda</div>
             <div class="ip-value" id="myIpDisplay">...</div>
+            <div class="ip-hint" id="ipHint">Mendeteksi jaringan lokal Anda...</div>
             <div class="device-meta">
               <span class="meta-chip"><i class="fa-solid fa-laptop"></i><span id="myDeviceDisplay">Mendeteksi...</span></span>
-              <span class="meta-chip"><i class="fa-solid fa-fingerprint"></i><span id="myCodeDisplay">----</span></span>
+              <span class="meta-chip"><i class="fa-solid fa-globe"></i><span id="publicIpDisplay">IP: ...</span></span>
             </div>
           </div>
           <button type="button" class="btn btn-ghost btn-sm ripple-btn" id="copyIpBtn" title="Salin IP / Kode">
@@ -1080,7 +1082,15 @@
       // Connection Elements
       const myIpDisplay = $('myIpDisplay');
       const myDeviceDisplay = $('myDeviceDisplay');
-      const myCodeDisplay = $('myCodeDisplay');
+      const ipHint = $('ipHint');
+      const publicIpDisplay = $('publicIpDisplay');
+      function showIdentity(localIp) {
+        myIpDisplay.textContent = localIp || state.myCode;
+        publicIpDisplay.textContent = state.myNetKey ? `Jaringan: ${state.myNetKey}` : 'Jaringan: Lokal';
+        ipHint.textContent = localIp
+          ? 'IP lokal terdeteksi. Pengirim dapat mengetik IP ini.'
+          : 'Browser menyamarkan IP lokal (mDNS). Bagikan kode 4-digit di atas ke pengirim.';
+      }
       const copyIpBtn = $('copyIpBtn');
       const deviceNameInput = $('deviceNameInput');
       const connectForm = $('connectForm');
@@ -1697,7 +1707,7 @@
         ws.addEventListener('open', () => {
           globalStatus.classList.add('is-online');
           globalStatusText.textContent = 'Siap • Mode WS';
-          modeBadgeText.textContent = 'Pterodactyl • WS';
+          modeBadgeText.textContent = 'Node • WS';
         });
 
         ws.addEventListener('close', () => {
@@ -1727,16 +1737,15 @@
               } else {
                 state.myDevice = msg.device;
               }
-              myIpDisplay.textContent = msg.ip;
               myDeviceDisplay.textContent = state.myDevice;
-              myCodeDisplay.textContent = `Kode: ${state.myCode}`;
+              showIdentity('');
               // Sinkronisasi preferensi saklar radar tersimpan
               sendWs({ type: 'radar_toggle', visible: state.radarVisible });
               triggerRadarPing();
               lanIpPromise.then((ip) => {
                 if (!ip) return;
                 state.myIp = ip;
-                myIpDisplay.textContent = ip;
+                showIdentity(ip);
                 sendWs({ type: 'register_local_ip', localIp: ip });
               });
               break;
@@ -1886,19 +1895,18 @@
       function startVercelPeerJs(clientIp) {
         modeBadgeText.textContent = 'Vercel • WebRTC';
         state.myNetKey = clientIp || 'local';
-        state.myCode = randomCode(4);
+        state.myCode = String(Math.floor(1000 + Math.random() * 9000));
         const safeNet = state.myNetKey.replace(/[^a-zA-Z0-9]/g, '-');
         state.myId = `kl-${safeNet}-${state.myCode}`;
         state.myIp = clientIp || state.myCode;
 
-        myIpDisplay.textContent = state.myCode;
+        showIdentity('');
         lanIpPromise.then((ip) => {
           if (!ip) return;
           state.myIp = ip;
-          myIpDisplay.textContent = ip;
+          showIdentity(ip);
         });
         myDeviceDisplay.textContent = state.myDevice;
-        myCodeDisplay.textContent = clientIp ? `Net: ${clientIp}` : 'WebRTC P2P';
 
         if (!window.Peer) {
           globalStatusText.textContent = 'PeerJS Gagal Dimuat';
@@ -1911,7 +1919,7 @@
 
         peer.on('open', () => {
           globalStatus.classList.add('is-online');
-          globalStatusText.textContent = 'Siap • WebRTC P2P';
+          globalStatusText.textContent = 'Siap • WebRTC';
           triggerRadarPing();
           syncVercelRadar(state.radarVisible ? 'ping' : 'get');
           clearInterval(state.radarPollTimer);
@@ -2204,7 +2212,7 @@
       if (savedName) deviceNameInput.value = savedName;
 
       copyIpBtn.addEventListener('click', async () => {
-        const val = state.mode === 'vercel' ? state.myCode : (state.myCode || state.myIp);
+        const val = state.myCode ? myIpDisplay.textContent : '';
         if (!val) return;
         try {
           await navigator.clipboard.writeText(val);
@@ -2345,7 +2353,7 @@
           const res = await fetch('/api/info', { cache: 'no-store' });
           if (res.ok) {
             const info = await res.json();
-            if (info.mode === 'node' || info.wsSupported) {
+            if (!location.hostname.endsWith('.vercel.app') && (info.mode === 'node' || info.wsSupported)) {
               state.mode = 'node';
               startNodeWebSocket();
               return;
