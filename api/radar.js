@@ -1,6 +1,7 @@
-// In-memory radar registry (TANPA DATABASE) untuk warm instance Vercel
-const TTL_MS = 20 * 1000;
-const networks = new Map(); // networkIp -> Map<peerId, deviceInfo>
+// In-memory radar registry (tanpa database)
+// Catatan: pada lingkungan serverless (Vercel), memori bertahan selama instance warm.
+const radarNetworks = new Map(); // netKey -> Map<deviceId, entry>
+const TTL_MS = 25000;
 
 function normalizeIp(rawIp) {
   if (!rawIp) return 'unknown';
@@ -11,7 +12,7 @@ function normalizeIp(rawIp) {
   return ip;
 }
 
-function getNetworkIp(req) {
+function getNetKey(req) {
   return normalizeIp(
     req.headers['cf-connecting-ip'] ||
     req.headers['x-forwarded-for'] ||
@@ -21,20 +22,20 @@ function getNetworkIp(req) {
   );
 }
 
-function pruneNetwork(netIp) {
-  const map = networks.get(netIp);
-  if (!map) return new Map();
+function pruneNetwork(netKey) {
+  const peers = radarNetworks.get(netKey);
+  if (!peers) return [];
   const now = Date.now();
-  for (const [id, entry] of map.entries()) {
+  for (const [id, entry] of peers.entries()) {
     if (now - entry.lastSeen > TTL_MS) {
-      map.delete(id);
+      peers.delete(id);
     }
   }
-  if (map.size === 0) {
-    networks.delete(netIp);
-    return new Map();
+  if (peers.size === 0) {
+    radarNetworks.delete(netKey);
+    return [];
   }
-  return map;
+  return Array.from(peers.values());
 }
 
 function readJsonBody(req) {
@@ -46,15 +47,11 @@ function readJsonBody(req) {
     let raw = '';
     req.on('data', (chunk) => {
       raw += chunk;
-      if (raw.length > 64 * 1024) req.destroy();
+      if (raw.length > 16384) raw = '';
     });
     req.on('end', () => {
-      if (!raw) {
-        resolve({});
-        return;
-      }
       try {
-        resolve(JSON.parse(raw));
+        resolve(raw ? JSON.parse(raw) : {});
       } catch {
         resolve({});
       }
@@ -63,29 +60,11 @@ function readJsonBody(req) {
   });
 }
 
-function buildList(map, excludeId) {
-  const list = [];
-  for (const entry of map.values()) {
-    if (entry.id === excludeId) continue;
-    if (!entry.radarVisible) continue;
-    list.push({
-      id: entry.id,
-      code: entry.code,
-      ip: entry.ip,
-      device: entry.device,
-      deviceType: entry.deviceType,
-      busy: Boolean(entry.busy),
-      lastSeen: entry.lastSeen
-    });
-  }
-  return list;
-}
-
 module.exports = async (req, res) => {
   res.setHeader('Content-Type', 'application/json; charset=utf-8');
   res.setHeader('Cache-Control', 'no-store');
   res.setHeader('Access-Control-Allow-Origin', '*');
-  res.setHeader('Access-Control-Allow-Methods', 'GET,POST,DELETE,OPTIONS');
+  res.setHeader('Access-Control-Allow-Methods', 'GET, POST, OPTIONS');
   res.setHeader('Access-Control-Allow-Headers', 'Content-Type');
 
   if (req.method === 'OPTIONS') {
@@ -94,85 +73,42 @@ module.exports = async (req, res) => {
     return;
   }
 
-  const netIp = getNetworkIp(req);
+  const netKey = getNetKey(req);
   const url = new URL(req.url || '/api/radar', 'http://localhost');
-
-  if (req.method === 'GET') {
-    const excludeId = url.searchParams.get('id') || '';
-    const map = pruneNetwork(netIp);
-    res.statusCode = 200;
-    res.end(JSON.stringify({
-      ok: true,
-      networkIp: netIp,
-      devices: buildList(map, excludeId),
-      timestamp: Date.now()
-    }));
-    return;
-  }
-
-  const body = await readJsonBody(req);
-  const id = String(body.id || url.searchParams.get('id') || '').trim();
-
-  if (req.method === 'DELETE') {
-    const map = networks.get(netIp);
-    if (map && id) {
-      map.delete(id);
-      if (map.size === 0) networks.delete(netIp);
-    }
-    res.statusCode = 200;
-    res.end(JSON.stringify({ ok: true }));
-    return;
-  }
+  const selfId = String(url.searchParams.get('id') || '').trim();
 
   if (req.method === 'POST') {
-    if (!id) {
-      res.statusCode = 400;
-      res.end(JSON.stringify({ ok: false, message: 'ID perangkat wajib diisi.' }));
-      return;
-    }
+    const body = await readJsonBody(req);
+    const id = String(body.id || '').trim().slice(0, 64);
 
-    if (body.action === 'leave') {
-      const map = networks.get(netIp);
-      if (map) {
-        map.delete(id);
-        if (map.size === 0) networks.delete(netIp);
+    if (id) {
+      if (!radarNetworks.has(netKey)) {
+        radarNetworks.set(netKey, new Map());
       }
-      res.statusCode = 200;
-      res.end(JSON.stringify({ ok: true, devices: [] }));
-      return;
+      const peers = radarNetworks.get(netKey);
+
+      if (body.action === 'leave' || body.radarVisible === false) {
+        peers.delete(id);
+      } else {
+        peers.set(id, {
+          id,
+          code: String(body.code || id.slice(0, 4)).trim().toUpperCase().slice(0, 8),
+          ip: String(body.localIp || body.code || id.slice(0, 4)).trim().slice(0, 48),
+          device: String(body.device || 'Perangkat Jaringan').trim().slice(0, 32),
+          deviceType: String(body.deviceType || 'desktop').trim().slice(0, 16),
+          busy: Boolean(body.busy),
+          lastSeen: Date.now()
+        });
+      }
     }
 
-    let map = pruneNetwork(netIp);
-    if (!networks.has(netIp)) {
-      map = new Map();
-      networks.set(netIp, map);
-    }
-
-    const entry = {
-      id: id.slice(0, 80),
-      code: String(body.code || '').replace(/\D/g, '').slice(0, 4) || '0000',
-      ip: String(body.ip || '').trim().slice(0, 64) || String(body.code || '').slice(0, 4),
-      device: String(body.device || 'Perangkat Jaringan').trim().slice(0, 32),
-      deviceType: ['mobile', 'tablet', 'laptop', 'desktop'].includes(body.deviceType)
-        ? body.deviceType
-        : 'desktop',
-      radarVisible: body.radarVisible !== false,
-      busy: Boolean(body.busy),
-      lastSeen: Date.now()
-    };
-
-    map.set(entry.id, entry);
-
+    const list = pruneNetwork(netKey).filter((item) => item.id !== (id || selfId));
     res.statusCode = 200;
-    res.end(JSON.stringify({
-      ok: true,
-      networkIp: netIp,
-      devices: buildList(map, entry.id),
-      timestamp: Date.now()
-    }));
+    res.end(JSON.stringify({ netKey, devices: list, count: list.length }));
     return;
   }
 
-  res.statusCode = 405;
-  res.end(JSON.stringify({ ok: false, message: 'Method tidak didukung.' }));
+  const list = pruneNetwork(netKey).filter((item) => item.id !== selfId);
+  res.statusCode = 200;
+  res.end(JSON.stringify({ netKey, devices: list, count: list.length }));
 };
