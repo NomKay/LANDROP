@@ -166,6 +166,12 @@ const server = http.createServer((req, res) => {
   const parsedUrl = new URL(req.url || '/', `http://localhost:${PORT}`);
   const urlPath = parsedUrl.pathname;
 
+  // Di Vercel pakai WebRTC: WebSocket antar instance tidak saling terhubung
+  if (process.env.VERCEL && urlPath.startsWith('/api/')) {
+    const handler = urlPath === '/api/radar' ? require('./api/radar.js') : require('./api/ip.js');
+    return handler(req, res);
+  }
+
   if ((urlPath === '/api/info' || urlPath === '/api/ip') && req.method === 'GET') {
     const clientIp = getClientIp(req);
     res.writeHead(200, {
@@ -249,7 +255,10 @@ wss.on('connection', (ws, req) => {
   });
 
   const clientId = crypto.randomBytes(4).toString('hex').toUpperCase();
-  const code = clientId.slice(0, 4);
+  let code;
+  do {
+    code = String(crypto.randomInt(1000, 10000));
+  } while (Array.from(clients.values()).some((c) => c.code === code));
   const netKey = getClientIp(req);
   const detected = detectDeviceInfo(req.headers['user-agent']);
 
