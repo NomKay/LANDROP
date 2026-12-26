@@ -5,14 +5,15 @@ const os = require('os');
 const crypto = require('crypto');
 const { WebSocketServer, WebSocket } = require('ws');
 
+// Pterodactyl otomatis menginjeksi SERVER_PORT; hosting lain biasanya memakai PORT
 const PORT = Number(process.env.SERVER_PORT || process.env.PORT) || 3000;
+const HOST = '0.0.0.0';
 const PUBLIC_DIR = path.join(__dirname, 'public');
-const HEARTBEAT_MS = 30 * 1000;
 
 // ============================================================
 // IN-MEMORY STATE (TANPA DATABASE)
 // ============================================================
-const clients = new Map();         // clientId -> { id, code, ip, localIp, networkIp, device, deviceType, radarVisible, ws, peerId, isAlive }
+const clients = new Map();         // clientId -> { id, publicIp, localIp, code, device, ws, peerId, isAlive }
 const pendingRequests = new Map(); // requestId -> { fromId, toId, createdAt }
 
 // ============================================================
@@ -27,7 +28,11 @@ function normalizeIp(rawIp) {
   return ip;
 }
 
-function getClientIpFromReq(req) {
+function normalizeTarget(val) {
+  return String(val || '').trim().toLowerCase();
+}
+
+function getRequestIp(req) {
   return normalizeIp(
     req.headers['cf-connecting-ip'] ||
     req.headers['x-forwarded-for'] ||
@@ -35,23 +40,6 @@ function getClientIpFromReq(req) {
     (req.socket && req.socket.remoteAddress) ||
     ''
   );
-}
-
-function isPrivateOrLocalIp(ip) {
-  return (
-    ip === '127.0.0.1' ||
-    ip === 'localhost' ||
-    /^10\./.test(ip) ||
-    /^192\.168\./.test(ip) ||
-    /^172\.(1[6-9]|2\d|3[0-1])\./.test(ip)
-  );
-}
-
-function isSameNetwork(a, b) {
-  if (!a || !b) return false;
-  if (a.networkIp === b.networkIp) return true;
-  if (isPrivateOrLocalIp(a.networkIp) && isPrivateOrLocalIp(b.networkIp)) return true;
-  return false;
 }
 
 function getLocalLanIps() {
@@ -67,67 +55,29 @@ function getLocalLanIps() {
   return ips;
 }
 
-function generateUniqueCode() {
-  const used = new Set();
-  for (const c of clients.values()) used.add(c.code);
-  for (let i = 0; i < 100; i++) {
-    const code = String(Math.floor(1000 + Math.random() * 9000));
-    if (!used.has(code)) return code;
-  }
-  return String(Math.floor(1000 + Math.random() * 9000));
-}
-
-function detectDeviceInfo(userAgent) {
-  const ua = String(userAgent || '');
-  if (/ipad|tablet/i.test(ua)) return { device: 'Tablet', deviceType: 'tablet' };
-  if (/android/i.test(ua)) return { device: 'Perangkat Android', deviceType: 'mobile' };
-  if (/iphone/i.test(ua)) return { device: 'iPhone', deviceType: 'mobile' };
-  if (/windows/i.test(ua)) return { device: 'PC Windows', deviceType: 'desktop' };
-  if (/macintosh|mac os/i.test(ua)) return { device: 'Mac', deviceType: 'laptop' };
-  if (/linux/i.test(ua)) return { device: 'PC Linux', deviceType: 'desktop' };
-  return { device: 'Perangkat Jaringan', deviceType: 'desktop' };
-}
-
 function sendJson(ws, payload) {
   if (ws && ws.readyState === WebSocket.OPEN) {
     ws.send(JSON.stringify(payload));
   }
 }
 
-function buildRadarListFor(viewer) {
-  const devices = [];
-  for (const c of clients.values()) {
-    if (c.id === viewer.id) continue;
-    if (!c.radarVisible) continue;
-    if (!isSameNetwork(viewer, c)) continue;
-    devices.push({
-      id: c.id,
-      code: c.code,
-      ip: c.localIp || c.ip,
-      device: c.device,
-      deviceType: c.deviceType,
-      busy: Boolean(c.peerId)
-    });
-  }
-  return devices;
+function getDeviceName(userAgent) {
+  const ua = String(userAgent || '');
+  if (/android/i.test(ua)) return 'Perangkat Android';
+  if (/iphone/i.test(ua)) return 'iPhone';
+  if (/ipad/i.test(ua)) return 'iPad';
+  if (/windows/i.test(ua)) return 'PC Windows';
+  if (/macintosh|mac os/i.test(ua)) return 'Mac';
+  if (/linux/i.test(ua)) return 'PC Linux';
+  return 'Perangkat Jaringan';
 }
 
-function sendRadarToClient(client) {
-  if (!client || client.ws.readyState !== WebSocket.OPEN) return;
-  sendJson(client.ws, {
-    type: 'radar_list',
-    devices: buildRadarListFor(client),
-    timestamp: Date.now()
-  });
-}
-
-function broadcastRadarForNetwork(anchorClient) {
-  if (!anchorClient) return;
-  for (const c of clients.values()) {
-    if (isSameNetwork(anchorClient, c)) {
-      sendRadarToClient(c);
-    }
-  }
+function generateShortCode() {
+  let code = '';
+  do {
+    code = String(crypto.randomInt(1000, 9999));
+  } while (Array.from(clients.values()).some((c) => c.code === code));
+  return code;
 }
 
 function cleanupPendingForClient(clientId) {
@@ -147,10 +97,60 @@ function detachPeer(client, notifyReason) {
     sendJson(peer.ws, {
       type: 'peer_disconnected',
       reason: notifyReason || 'Koneksi diputus oleh perangkat lawan.',
-      peerIp: client.localIp || client.ip
+      peerIp: getDisplayAddress(client)
     });
   }
-  broadcastRadarForNetwork(client);
+  broadcastRadar(client.publicIp);
+}
+
+// Kirim daftar radar ke semua perangkat dalam 1 jaringan (IP publik sama)
+function broadcastRadar(netKey) {
+  const group = Array.from(clients.values()).filter((c) => c.publicIp === netKey);
+  for (const me of group) {
+    sendJson(me.ws, {
+      type: 'radar_list',
+      devices: group
+        .filter((c) => c !== me && c.radarVisible)
+        .map((c) => ({ id: c.id, code: c.code, ip: getDisplayAddress(c), device: c.device, busy: Boolean(c.peerId) }))
+    });
+  }
+}
+
+function getDisplayAddress(client) {
+  return client.localIp || client.code;
+}
+
+function findTargetCandidates(sender, rawTarget) {
+  const target = normalizeTarget(rawTarget);
+  const allOthers = Array.from(clients.values()).filter((c) => c.id !== sender.id);
+
+  // 1) Cocokkan berdasarkan IP Lokal / Kode Perangkat (prioritaskan 1 jaringan IP publik yang sama)
+  const exactSameNetwork = allOthers.filter(
+    (c) =>
+      c.publicIp === sender.publicIp &&
+      (normalizeTarget(c.localIp) === target ||
+        normalizeTarget(c.code) === target ||
+        normalizeTarget(c.id) === target)
+  );
+  if (exactSameNetwork.length > 0) return { list: exactSameNetwork, crossNetwork: false };
+
+  // 2) Cocokkan jika user mengisi IP Publik jaringan yang sama
+  if (target === normalizeTarget(sender.publicIp)) {
+    const samePublic = allOthers.filter((c) => c.publicIp === sender.publicIp);
+    if (samePublic.length > 0) return { list: samePublic, crossNetwork: false };
+  }
+
+  // 3) Cek apakah target ada tapi berbeda jaringan IP publik
+  const otherNetwork = allOthers.filter(
+    (c) =>
+      normalizeTarget(c.localIp) === target ||
+      normalizeTarget(c.code) === target ||
+      normalizeTarget(c.publicIp) === target ||
+      normalizeTarget(c.id) === target
+  );
+  if (otherNetwork.length > 0) return { list: otherNetwork, crossNetwork: true };
+
+  return { list: [], crossNetwork: false };
 }
 
 // ============================================================
@@ -170,7 +170,7 @@ const server = http.createServer((req, res) => {
   const urlPath = (req.url || '/').split('?')[0];
 
   if ((urlPath === '/api/info' || urlPath === '/api/ip') && req.method === 'GET') {
-    const clientIp = getClientIpFromReq(req);
+    const clientIp = getRequestIp(req);
     res.writeHead(200, {
       'Content-Type': 'application/json; charset=utf-8',
       'Cache-Control': 'no-store'
@@ -182,14 +182,13 @@ const server = http.createServer((req, res) => {
         clientIp,
         serverIps: getLocalLanIps(),
         port: PORT,
-        onlineCount: clients.size,
-        timestamp: Date.now()
+        onlineCount: clients.size
       })
     );
     return;
   }
 
-  let filePath = path.join(PUBLIC_DIR, urlPath === '/' ? 'index.html' : urlPath);
+  const filePath = path.join(PUBLIC_DIR, urlPath === '/' ? 'index.html' : urlPath);
   const resolved = path.resolve(filePath);
 
   if (!resolved.startsWith(path.resolve(PUBLIC_DIR))) {
@@ -214,15 +213,15 @@ const server = http.createServer((req, res) => {
 });
 
 // ============================================================
-// WEBSOCKET SERVER (SIGNALING, RADAR REAL-TIME & FILE RELAY)
+// WEBSOCKET SERVER (SIGNALING & REAL-TIME FILE RELAY)
 // ============================================================
 const wss = new WebSocketServer({
   server,
   maxPayload: 64 * 1024 * 1024
 });
 
-// Heartbeat 30 detik agar koneksi tidak diputus proxy / Pterodactyl / Cloudflare
-const heartbeatInterval = setInterval(() => {
+// Keep-alive agar koneksi WebSocket tidak diputus proxy Cloudflare/Nginx/Pterodactyl
+const heartbeat = setInterval(() => {
   for (const client of clients.values()) {
     if (!client.isAlive) {
       client.ws.terminate();
@@ -233,32 +232,27 @@ const heartbeatInterval = setInterval(() => {
       client.ws.ping();
     } catch {}
   }
-}, HEARTBEAT_MS);
+}, 10000); // deteksi perangkat hilang maks. ~20 detik
 
-wss.on('close', () => {
-  clearInterval(heartbeatInterval);
-});
+wss.on('close', () => clearInterval(heartbeat));
 
 wss.on('connection', (ws, req) => {
   const clientId = crypto.randomBytes(4).toString('hex').toUpperCase();
-  const code = generateUniqueCode();
-  const networkIp = getClientIpFromReq(req);
-  const detected = detectDeviceInfo(req.headers['user-agent']);
+  const publicIp = getRequestIp(req);
+  const code = generateShortCode();
+  const device = getDeviceName(req.headers['user-agent']);
 
   const client = {
     id: clientId,
+    publicIp,
+    localIp: '',
     code,
-    ip: networkIp,
-    localIp: isPrivateOrLocalIp(networkIp) ? networkIp : '',
-    networkIp,
-    device: detected.device,
-    deviceType: detected.deviceType,
-    radarVisible: true,
+    device,
+    radarVisible: false, // aktif setelah browser mengirim preferensinya
     ws,
     peerId: null,
     isAlive: true
   };
-
   clients.set(clientId, client);
 
   ws.on('pong', () => {
@@ -268,20 +262,13 @@ wss.on('connection', (ws, req) => {
   sendJson(ws, {
     type: 'welcome',
     id: clientId,
+    publicIp,
     code,
-    ip: client.localIp || code,
-    networkIp,
-    device: client.device,
-    deviceType: client.deviceType,
-    serverIps: getLocalLanIps(),
+    device,
     port: PORT
   });
 
-  broadcastRadarForNetwork(client);
-
   ws.on('message', (data, isBinary) => {
-    client.isAlive = true;
-
     if (isBinary) {
       if (!client.peerId) return;
       const peer = clients.get(client.peerId);
@@ -300,51 +287,38 @@ wss.on('connection', (ws, req) => {
     }
 
     switch (msg.type) {
-      case 'ping': {
-        sendJson(ws, { type: 'pong', ts: Date.now() });
-        break;
-      }
-
-      case 'update_profile':
       case 'update_name': {
-        let changed = false;
-        const cleanName = String(msg.name || msg.device || '').trim().slice(0, 32);
-        if (cleanName && cleanName !== client.device) {
-          client.device = cleanName;
-          changed = true;
-        }
-        if (['mobile', 'tablet', 'laptop', 'desktop'].includes(msg.deviceType) && msg.deviceType !== client.deviceType) {
-          client.deviceType = msg.deviceType;
-          changed = true;
-        }
-        if (typeof msg.localIp === 'string') {
-          const cleanLocal = normalizeIp(msg.localIp);
-          if (cleanLocal && cleanLocal !== 'unknown' && cleanLocal !== client.localIp) {
-            client.localIp = cleanLocal;
-            changed = true;
-          }
-        }
-        if (typeof msg.radarVisible === 'boolean' && msg.radarVisible !== client.radarVisible) {
-          client.radarVisible = msg.radarVisible;
-          changed = true;
-        }
-        if (changed) broadcastRadarForNetwork(client);
+        const cleanName = String(msg.name || '').trim().slice(0, 32);
+        if (cleanName) client.device = cleanName;
+        broadcastRadar(client.publicIp);
         break;
       }
 
-      case 'radar_toggle': {
+      case 'register_local_ip': {
+        const rawIp = normalizeIp(msg.localIp);
+        if (/^(25[0-5]|2[0-4]\d|1\d\d|[1-9]?\d)(\.(25[0-5]|2[0-4]\d|1\d\d|[1-9]?\d)){3}$/.test(rawIp)) {
+          client.localIp = rawIp;
+          broadcastRadar(client.publicIp);
+        }
+        break;
+      }
+
+      case 'radar_toggle':
         client.radarVisible = Boolean(msg.visible);
-        sendJson(ws, { type: 'radar_toggle_ok', visible: client.radarVisible });
-        broadcastRadarForNetwork(client);
+        broadcastRadar(client.publicIp);
         break;
-      }
 
-      case 'radar_scan': {
-        sendRadarToClient(client);
+      case 'radar_scan':
+        broadcastRadar(client.publicIp);
         break;
-      }
 
       case 'connect_request': {
+        const rawTarget = String(msg.targetIp || '').trim();
+        if (!rawTarget) {
+          sendJson(ws, { type: 'connect_error', message: 'Masukkan IP atau kode perangkat penerima.' });
+          return;
+        }
+
         if (client.peerId) {
           sendJson(ws, {
             type: 'connect_error',
@@ -353,80 +327,29 @@ wss.on('connection', (ws, req) => {
           return;
         }
 
-        let target = null;
+        const { list: candidates, crossNetwork } = findTargetCandidates(client, rawTarget);
 
-        if (msg.targetId) {
-          const candidate = clients.get(String(msg.targetId));
-          if (candidate && candidate.id !== client.id) {
-            if (!isSameNetwork(client, candidate)) {
-              sendJson(ws, {
-                type: 'connect_error',
-                message: 'Perangkat tujuan tidak berada di jaringan yang sama.'
-              });
-              return;
-            }
-            target = candidate;
-          }
-        } else {
-          const query = normalizeIp(msg.targetIp || msg.targetCode);
-          const candidates = [];
-          for (const c of clients.values()) {
-            if (c.id === client.id) continue;
-            if (!isSameNetwork(client, c)) continue;
-            if (
-              c.code === query ||
-              c.id.toUpperCase() === query.toUpperCase() ||
-              c.localIp === query ||
-              c.ip === query
-            ) {
-              candidates.push(c);
-            }
-          }
-
-          if (candidates.length === 0) {
-            // Cek apakah ada di jaringan lain agar pesan lebih jelas
-            let existsOtherNetwork = false;
-            for (const c of clients.values()) {
-              if (c.id === client.id) continue;
-              if (c.code === query || c.localIp === query || c.ip === query) {
-                existsOtherNetwork = true;
-                break;
-              }
-            }
-
-            if (existsOtherNetwork) {
-              sendJson(ws, {
-                type: 'connect_error',
-                message: 'Perangkat ditemukan, tetapi berbeda jaringan Wi-Fi / IP publik.'
-              });
-              return;
-            }
-
-            const sameAsSelf = query === client.localIp || query === client.ip || query === client.code;
-            sendJson(ws, {
-              type: 'connect_error',
-              message: sameAsSelf
-                ? `Tidak ada perangkat lain dengan IP/Kode ${query}. Buka halaman ini di perangkat penerima terlebih dahulu.`
-                : `Perangkat dengan IP/Kode ${query} tidak ditemukan di jaringan yang sama.`
-            });
-            return;
-          }
-
-          target = candidates.find((c) => !c.peerId) || candidates[0];
-        }
-
-        if (!target) {
+        if (candidates.length === 0) {
           sendJson(ws, {
             type: 'connect_error',
-            message: 'Perangkat tujuan sudah keluar atau tidak ditemukan.'
+            message: `Perangkat "${rawTarget}" tidak ditemukan atau belum membuka KilatLAN di jaringan yang sama.`
           });
           return;
         }
 
-        if (target.peerId) {
+        if (crossNetwork) {
           sendJson(ws, {
             type: 'connect_error',
-            message: `${target.device} (${target.localIp || target.code}) sedang terhubung dengan perangkat lain.`
+            message: `Perangkat "${rawTarget}" terdeteksi berbeda jaringan Wi-Fi/LAN. Pastikan kedua perangkat terhubung ke 1 jaringan yang sama.`
+          });
+          return;
+        }
+
+        const target = candidates.find((c) => !c.peerId) || null;
+        if (!target) {
+          sendJson(ws, {
+            type: 'connect_error',
+            message: `Perangkat "${rawTarget}" sedang terhubung dengan sesi lain.`
           });
           return;
         }
@@ -442,15 +365,14 @@ wss.on('connection', (ws, req) => {
           type: 'incoming_request',
           requestId,
           fromId: client.id,
-          fromIp: client.localIp || client.code,
-          fromCode: client.code,
+          fromIp: getDisplayAddress(client),
+          fromPublicIp: client.publicIp,
           fromDevice: client.device
         });
 
         sendJson(ws, {
           type: 'connect_pending',
-          targetId: target.id,
-          targetIp: target.localIp || target.code,
+          targetIp: getDisplayAddress(target),
           targetDevice: target.device,
           requestId
         });
@@ -466,7 +388,7 @@ wss.on('connection', (ws, req) => {
           sendJson(target.ws, {
             type: 'request_cancelled',
             requestId: msg.requestId,
-            fromIp: client.localIp || client.code
+            fromIp: getDisplayAddress(client)
           });
         }
         break;
@@ -489,7 +411,7 @@ wss.on('connection', (ws, req) => {
         if (!msg.accepted) {
           sendJson(sender.ws, {
             type: 'connect_rejected',
-            targetIp: client.localIp || client.code,
+            targetIp: getDisplayAddress(client),
             targetDevice: client.device
           });
           return;
@@ -509,7 +431,7 @@ wss.on('connection', (ws, req) => {
         sendJson(sender.ws, {
           type: 'connected',
           peerId: client.id,
-          peerIp: client.localIp || client.code,
+          peerIp: getDisplayAddress(client),
           peerDevice: client.device,
           role: 'sender'
         });
@@ -517,17 +439,16 @@ wss.on('connection', (ws, req) => {
         sendJson(client.ws, {
           type: 'connected',
           peerId: sender.id,
-          peerIp: sender.localIp || sender.code,
+          peerIp: getDisplayAddress(sender),
           peerDevice: sender.device,
           role: 'receiver'
         });
-
-        broadcastRadarForNetwork(client);
+        broadcastRadar(client.publicIp);
         break;
       }
 
       case 'disconnect_peer': {
-        detachPeer(client, `Koneksi diputus oleh ${client.device} (${client.localIp || client.code}).`);
+        detachPeer(client, `Koneksi diputus oleh ${client.device} (${getDisplayAddress(client)}).`);
         sendJson(ws, { type: 'disconnected_ok' });
         break;
       }
@@ -550,26 +471,23 @@ wss.on('connection', (ws, req) => {
 
   ws.on('close', () => {
     cleanupPendingForClient(clientId);
-    detachPeer(client, `Perangkat ${client.device} (${client.localIp || client.code}) menutup halaman atau keluar dari jaringan.`);
+    detachPeer(
+      client,
+      `Perangkat ${client.device} (${getDisplayAddress(client)}) menutup halaman atau keluar dari jaringan.`
+    );
     clients.delete(clientId);
-    broadcastRadarForNetwork(client);
+    broadcastRadar(client.publicIp);
   });
 
   ws.on('error', () => {});
 });
 
-server.listen(PORT, '0.0.0.0', () => {
-  const lanIps = getLocalLanIps();
+server.listen(PORT, HOST, () => {
   console.log('\n=====================================================');
-  console.log('  KilatLAN v2.2 - Transfer File & Radar 1 Jaringan');
+  console.log('  KilatLAN - Ready for Pterodactyl & VPS Hosting');
   console.log('=====================================================');
-  console.log(`  Port  : ${PORT}`);
-  console.log(`  Lokal : http://localhost:${PORT}`);
-  if (lanIps.length > 0) {
-    lanIps.forEach((ip) => {
-      console.log(`  LAN   : http://${ip}:${PORT}`);
-    });
-  }
-  console.log('  Mode  : Pterodactyl / Node.js WebSocket (Tanpa DB)');
+  console.log(`  Port Aktif : ${PORT}`);
+  console.log('  Mode       : WebSocket Relay (Tanpa Database)');
+  console.log('  Heartbeat  : Aktif (10 detik)');
   console.log('=====================================================\n');
 });
