@@ -4,6 +4,19 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
   <title>KilatLAN — Radar &amp; Transfer File 1 Jaringan</title>
+  <meta name="description" content="Transfer file menggunakan KilatLAN menjadi lebih cepat dan praktis, langsung transfer tanpa melalui database terlebih dahulu.">
+  <link rel="icon" href="/favicon.ico" sizes="48x48">
+  <link rel="icon" type="image/png" href="/icon.png" sizes="192x192">
+  <link rel="apple-touch-icon" href="/icon.png">
+  <meta property="og:type" content="website">
+  <meta property="og:site_name" content="KilatLAN">
+  <meta property="og:url" content="https://landrop-jet.vercel.app/">
+  <meta property="og:title" content="KilatLAN — Radar &amp; Transfer File 1 Jaringan">
+  <meta property="og:description" content="Transfer file menggunakan KilatLAN menjadi lebih cepat dan praktis, langsung transfer tanpa melalui database terlebih dahulu.">
+  <meta property="og:image" content="https://landrop-jet.vercel.app/logo.png">
+  <meta property="og:image:width" content="512">
+  <meta property="og:image:height" content="512">
+  <meta name="twitter:card" content="summary">
 
   <!-- FontAwesome 6 -->
   <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.5.2/css/all.min.css" />
@@ -2361,6 +2374,7 @@
 
       // ================= BOOT: AUTO-DETECT MODE =================
       async function boot() {
+        if (location.hostname.endsWith('.vercel.app')) state.host = 'Vercel';
         try {
           const res = await fetch('/api/info', { cache: 'no-store' });
           if (res.ok) {
