@@ -359,6 +359,11 @@ wss.on('connection', (ws, req) => {
         break;
       }
 
+      case 'set_identity':
+        // hanya hash yang dibagikan, supaya identitas tidak bisa ditiru penerima
+        client.key = crypto.createHash('sha256').update(String(msg.secret)).digest('hex');
+        break;
+
       case 'set_multi':
         client.multiIn = Boolean(msg.multiIn);
         client.multiOut = Boolean(msg.multiOut);
@@ -450,6 +455,7 @@ wss.on('connection', (ws, req) => {
 
         sendJson(target.ws, {
           type: 'incoming_request',
+          fromKey: client.key,
           requestId,
           fromId: client.id,
           fromCode: client.code,
