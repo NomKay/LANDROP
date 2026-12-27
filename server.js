@@ -556,7 +556,7 @@ wss.on('connection', (ws, req) => {
       case 'file_abort':
         // daftar penerima dikunci saat file mulai, agar saklar tidak memotong file di tengah jalan
         if (msg.type === 'file_start') client.targets = openPeers(client).filter((p) => isActive(client, p)).map((p) => p.id);
-        for (const peer of openPeers(client)) if (client.targets.includes(peer.id)) sendJson(peer.ws, msg);
+        for (const peer of openPeers(client)) if (client.targets.includes(peer.id)) sendJson(peer.ws, { ...msg, peerId: client.id });
         break;
 
       default:
