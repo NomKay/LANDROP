@@ -1785,12 +1785,24 @@
           copy.className = 'btn btn-outline btn-xs';
           copy.textContent = 'Salin';
           copy.onclick = () => navigator.clipboard.writeText(text).then(() => showToast('Disalin', 'Teks disalin.', 'fa-copy'));
-          box.append(body, copy);
+          const actions = document.createElement('div');
+          actions.style.cssText = 'display:flex;align-items:center;gap:8px;margin-top:10px';
+          actions.append(copy);
+          const trash = document.createElement('button');
+          trash.type = 'button';
+          trash.className = 'btn btn-outline btn-xs';
+          trash.style.marginLeft = 'auto';
+          trash.setAttribute('aria-label', 'Hapus teks');
+          trash.title = 'Hapus teks';
+          trash.innerHTML = '<i class="fa-solid fa-trash-can"></i>';
+          trash.onclick = () => box.remove();
+          box.append(body, actions);
           if (/^https?:\/\/\S+$/i.test(text.trim())) {
             const link = document.createElement('a');
             Object.assign(link, { href: text.trim(), target: '_blank', rel: 'noopener noreferrer', className: 'btn btn-outline btn-xs', textContent: 'Buka Link' });
-            box.append(link);
+            actions.append(link);
           }
+          actions.append(trash);
           $('textInbox').prepend(box);
         });
       }
@@ -2392,9 +2404,16 @@
       }
 
       // ================= SHARED FILE TRANSFER HANDLERS =================
+      // Nama perangkat untuk riwayat; kode ditambahkan kalau ada nama yang kembar
+      function peerName(p) {
+        const twin = [...state.peers.values()].filter((x) => x.device === p.device).length > 1;
+        return twin ? `${p.device} (${p.code})` : (p.device || p.code);
+      }
       function handleFileStart(msg) {
+        const from = state.peers.get(msg.peerId) || state.peer;
         state.incomingFiles.set(msg.fileId, {
           meta: msg,
+          from: from ? peerName(from) : 'Jaringan',
           chunks: [],
           receivedBytes: 0,
           startTime: performance.now()
@@ -2416,7 +2435,7 @@
           durationMs: elapsedMs,
           direction: 'received',
           blob,
-          peerLabel: state.peer ? (state.peer.device || state.peer.code) : 'Jaringan'
+          peerLabel: entry.from
         });
         showToast('File Diterima!', `${entry.meta.name} (${formatBytes(entry.meta.size)}) dalam ${formatDuration(elapsedMs)}`, 'fa-file-circle-check', 4500);
       }
@@ -2458,6 +2477,10 @@
       async function sendSingleFile(file) {
         const fileId = `${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 7)}`;
         const startedAt = performance.now();
+        // dicatat saat mulai, sama dengan daftar penerima yang dikunci server
+        const targets = [...state.peers.values()].filter((p) => !p.off && !p.mutedMe);
+        const toLabel = targets.length ? targets.map(peerName).join(', ')
+          : state.peer ? (state.peer.device || state.peer.code) : 'Jaringan';
         createProgressCard(fileId, file.name, file.size, 'Mengirim');
         sendControl({
           type: 'file_start',
@@ -2497,7 +2520,7 @@
           durationMs: totalMs,
           direction: 'sent',
           blob: null,
-          peerLabel: state.peer ? (state.peer.device || state.peer.code) : 'Jaringan'
+          peerLabel: toLabel
         });
         showToast('File Terkirim!', `${file.name} (${formatBytes(file.size)}) dalam ${formatDuration(totalMs)}`, 'fa-paper-plane');
       }
@@ -2612,7 +2635,7 @@
       });
 
       clearHistoryBtn.addEventListener('click', () => {
-        if (state.fileRecords.length === 0) {
+        if (state.fileRecords.length === 0 && !$('textInbox').children.length) {
           showToast('Sudah Kosong', 'Belum ada riwayat transfer untuk dibersihkan.', 'fa-circle-info');
           return;
         }
@@ -2627,6 +2650,8 @@
               onClick: () => {
                 state.fileRecords.forEach((r) => { if (r.url) URL.revokeObjectURL(r.url); });
                 state.fileRecords = [];
+                $('textInbox').replaceChildren();
+                received.length = 0;
                 Array.from(receivedList.querySelectorAll('.file-card')).forEach((el) => el.remove());
                 updateFileCount();
                 closeModal();
