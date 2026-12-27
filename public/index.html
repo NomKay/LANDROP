@@ -717,6 +717,11 @@
     .status-pill.is-online .status-link { color: var(--primary); }
     .status-pill.is-connected .status-link.off { display: none; }
     .status-pill.is-connected .status-link.on { display: inline-block; }
+    .files-actions { display: flex; align-items: center; justify-content: space-between; gap: 10px; }
+    .files-actions > * { height: 38px; box-sizing: border-box; margin: 0; border-radius: 12px; }
+    .files-actions .count-badge { display: inline-flex; align-items: center; gap: 6px; }
+    @media (max-width: 768px) { .files-actions { width: 100%; } }
+    .files-toolbar { margin-bottom: 16px; }
   </style>
 </head>
 <body>
@@ -864,6 +869,14 @@
               </div>
               <button type="button" class="custom-switch" id="multiOutToggle" role="switch" aria-checked="false" aria-label="Multi Penerima"></button>
             </div>
+            <div class="setting-switch-card" style="margin-top:12px">
+              <div class="switch-info">
+                <div class="switch-icon"><i class="fa-solid fa-bell"></i></div>
+                <div><div class="switch-title">Notifikasi &amp; Suara</div><div class="switch-desc">Beri tahu saat ada permintaan atau file masuk.</div></div>
+              </div>
+              <button type="button" class="custom-switch" id="notifyToggle" role="switch" aria-checked="false" aria-label="Notifikasi dan Suara"></button>
+            </div>
+            <button type="button" class="btn btn-outline btn-xs" id="forgetBtn" style="margin-top:12px;display:none"></button>
 
             <div class="radar-side-head">
               <div style="font-size:0.9rem; font-weight:800; display:flex; align-items:center; gap:7px;">
@@ -1000,14 +1013,23 @@
             <span class="card-icon"><i class="fa-solid fa-inbox"></i></span>
             <span>File Diterima &amp; Riwayat Transfer</span>
           </div>
-          <div style="display:flex; align-items:center; gap:10px; flex-wrap:wrap;">
+          <div class="files-actions">
             <span class="count-badge"><i class="fa-solid fa-file-lines"></i><span id="fileCountText">0 File</span></span>
-            <button type="button" class="btn btn-outline btn-sm ripple-btn" id="clearHistoryBtn">
+            <button type="button" class="btn btn-outline btn-xs ripple-btn" id="clearHistoryBtn">
               <i class="fa-solid fa-trash-can"></i><span>Bersihkan</span>
             </button>
           </div>
         </div>
 
+        <div style="margin-bottom:14px">
+          <textarea id="textInput" rows="3" placeholder="Ketik teks, link, atau catatan..." style="width:100%;box-sizing:border-box;padding:12px;border-radius:12px;border:1px solid var(--border-strong);background:transparent;color:inherit;font:inherit;resize:vertical"></textarea>
+          <div style="display:flex;flex-wrap:wrap;gap:8px;margin-top:8px">
+            <button type="button" class="btn btn-primary btn-xs" id="sendTextBtn"><i class="fa-solid fa-paper-plane"></i> Kirim Teks</button>
+            <button type="button" class="btn btn-outline btn-xs" id="pasteBtn"><i class="fa-solid fa-paste"></i> Tempel</button>
+            <button type="button" class="btn btn-outline btn-xs" id="zipBtn"><i class="fa-solid fa-file-zipper"></i> Unduh Semua (ZIP)</button>
+          </div>
+          <div id="textInbox"></div>
+        </div>
         <div class="received-list" id="receivedList">
           <div class="empty-state" id="emptyState">
             <i class="fa-solid fa-folder-open"></i>
@@ -1660,12 +1682,13 @@
         const box = $('peerList');
         const peers = [...state.peers.values()];
         const show = peers.length && (state.multiIn || state.multiOut || peers.length > 1 || peers.some((p) => p.off));
+        const showStatus = show || peers.some((p) => p.mutedMe);
         box.style.display = show ? 'block' : 'none';
         const many = peers.length > 1;
         box.classList.toggle('many', many);
         // banyak perangkat: tombol Putus di atas, lalu satu baris per perangkat
         const label = (p) => p.off ? 'Nonaktif' : p.mutedMe ? 'Menonaktifkan Anda' : 'Aktif';
-        $('peerStatus').textContent = show && !many ? label(peers[0]) : '';
+        $('peerStatus').textContent = showStatus && !many ? label(peers[0]) : '';
         box.innerHTML = !show ? '' : peers.map((p) => {
           return `
           <div class="peer-row">
@@ -1681,6 +1704,127 @@
         p.off = !p.off;
         sendWs({ type: 'set_peer_enabled', peerId: p.id, enabled: !p.off });
         renderPeerList();
+      });
+
+      // ================= NOTIFIKASI, TEPERCAYA, TEKS, ZIP =================
+      const TEXT_NAME = 'pesan-kilatlan.txt';
+      const load = (k, d) => { try { return JSON.parse(localStorage.getItem(k)) ?? d; } catch { return d; } };
+      const save = (k, v) => { try { localStorage.setItem(k, JSON.stringify(v)); } catch {} };
+
+      let notifyOn = load('kilatlan_notify', false);
+      let audio = null;
+      const notifyBtn = $('notifyToggle');
+      notifyBtn.setAttribute('aria-checked', String(notifyOn));
+      function beep() {
+        try {
+          audio = audio || new AudioContext();
+          audio.resume();
+          const osc = audio.createOscillator(), gain = audio.createGain();
+          osc.frequency.value = 880;
+          gain.gain.value = 0.15;
+          osc.connect(gain).connect(audio.destination);
+          osc.start();
+          osc.stop(audio.currentTime + 0.25);
+        } catch {}
+      }
+      async function notify(title, body) {
+        if (!notifyOn) return;
+        beep();
+        if (!document.hidden || !window.Notification || Notification.permission !== 'granted') return;
+        try {
+          const reg = await navigator.serviceWorker.register('/sw.js');
+          await navigator.serviceWorker.ready;
+          await reg.showNotification(title, { body, icon: '/icon.png' });
+        } catch { try { new Notification(title, { body }); } catch {} }
+      }
+      notifyBtn.addEventListener('click', async () => {
+        notifyOn = !notifyOn;
+        notifyBtn.setAttribute('aria-checked', String(notifyOn));
+        save('kilatlan_notify', notifyOn);
+        if (!notifyOn) return;
+        beep();
+        if (window.Notification && Notification.permission === 'default') await Notification.requestPermission();
+        if (!window.Notification || Notification.permission !== 'granted') showToast('Hanya Suara', 'Izin notifikasi tidak diberikan atau tidak didukung.', 'fa-bell-slash');
+      });
+
+      let secret = load('kilatlan_secret', '');
+      if (!secret) {
+        secret = [...crypto.getRandomValues(new Uint8Array(24))].map((n) => n.toString(16).padStart(2, '0')).join('');
+        save('kilatlan_secret', secret);
+      }
+      let trusted = load('kilatlan_trusted', []);
+      const forgetBtn = $('forgetBtn');
+      function renderTrusted() {
+        forgetBtn.style.display = trusted.length ? '' : 'none';
+        forgetBtn.textContent = `Hapus ${trusted.length} perangkat tepercaya`;
+      }
+      forgetBtn.addEventListener('click', () => { trusted = []; save('kilatlan_trusted', trusted); renderTrusted(); });
+      renderTrusted();
+      function trustDevice(key) {
+        if (key && !trusted.includes(key)) trusted.push(key);
+        save('kilatlan_trusted', trusted);
+        renderTrusted();
+      }
+
+      const received = [];
+      function onFileRecord(name, blob, from) {
+        if (name !== TEXT_NAME) {
+          received.push({ name, blob });
+          notify('File diterima', name);
+          return;
+        }
+        notify('Pesan diterima', from || 'Perangkat lawan');
+        blob.text().then((text) => {
+          const box = document.createElement('div');
+          box.style.cssText = 'margin-top:10px;padding:12px;border-radius:12px;border:1px solid var(--border-strong)';
+          const body = document.createElement('div');
+          body.style.cssText = 'white-space:pre-wrap;word-break:break-word';
+          body.textContent = text;
+          const copy = document.createElement('button');
+          copy.type = 'button';
+          copy.className = 'btn btn-outline btn-xs';
+          copy.textContent = 'Salin';
+          copy.onclick = () => navigator.clipboard.writeText(text).then(() => showToast('Disalin', 'Teks disalin.', 'fa-copy'));
+          box.append(body, copy);
+          if (/^https?:\/\/\S+$/i.test(text.trim())) {
+            const link = document.createElement('a');
+            Object.assign(link, { href: text.trim(), target: '_blank', rel: 'noopener noreferrer', className: 'btn btn-outline btn-xs', textContent: 'Buka Link' });
+            box.append(link);
+          }
+          $('textInbox').prepend(box);
+        });
+      }
+      $('sendTextBtn').addEventListener('click', async () => {
+        const text = $('textInput').value;
+        if (!text.trim()) return;
+        if (!state.peer) return showToast('Belum Terhubung', 'Hubungkan perangkat terlebih dahulu.', 'fa-circle-info');
+        await sendFiles([new File([text], TEXT_NAME, { type: 'text/plain' })]);
+      });
+      $('pasteBtn').addEventListener('click', async () => {
+        try { $('textInput').value = await navigator.clipboard.readText(); }
+        catch { showToast('Tidak Bisa Menempel', 'Tempel manual ke kotak teks.', 'fa-circle-info'); }
+      });
+      $('zipBtn').addEventListener('click', async () => {
+        if (!received.length) return showToast('Belum Ada File', 'Belum ada file diterima.', 'fa-circle-info');
+        try {
+          if (!window.JSZip) await new Promise((ok, fail) => {
+            const tag = document.createElement('script');
+            Object.assign(tag, { src: 'https://cdnjs.cloudflare.com/ajax/libs/jszip/3.10.1/jszip.min.js', onload: ok, onerror: fail });
+            document.head.append(tag);
+          });
+          const zip = new JSZip(), used = new Set();
+          for (const f of received) {
+            let name = f.name;
+            for (let i = 2; used.has(name); i++) name = `${i}-${f.name}`;
+            used.add(name);
+            zip.file(name, f.blob);
+          }
+          const link = document.createElement('a');
+          link.href = URL.createObjectURL(await zip.generateAsync({ type: 'blob' }));
+          link.download = 'kilatlan-file.zip';
+          link.click();
+          setTimeout(() => URL.revokeObjectURL(link.href), 60000);
+        } catch { showToast('ZIP Gagal', 'Tidak bisa membuat ZIP. Cek koneksi atau memori perangkat.', 'fa-circle-exclamation'); }
       });
 
       // ================= UI UPDATES =================
@@ -1780,6 +1924,7 @@
         const url = blob ? URL.createObjectURL(blob) : null;
         const timeStr = formatClock(new Date());
         state.fileRecords.unshift({ name, size, url, direction, durationMs, timeStr });
+        if (direction === 'received' && blob) onFileRecord(name, blob, peerLabel);
         updateFileCount();
 
         const card = document.createElement('div');
@@ -1864,6 +2009,7 @@
               // Sinkronisasi preferensi saklar radar tersimpan
               sendWs({ type: 'radar_toggle', visible: state.radarVisible });
               sendMulti();
+              sendWs({ type: 'set_identity', secret });
               triggerRadarPing();
               lanIpPromise.then((ip) => {
                 if (!ip) return;
@@ -1903,6 +2049,12 @@
               break;
 
             case 'incoming_request':
+              if (trusted.includes(msg.fromKey)) {
+                sendWs({ type: 'connect_response', requestId: msg.requestId, accepted: true });
+                showToast('Diterima Otomatis', `${msg.fromDevice} adalah perangkat tepercaya.`, 'fa-shield');
+                break;
+              }
+              notify('Permintaan koneksi', `${msg.fromDevice} ingin terhubung.`);
               openModal({
                 icon: 'fa-handshake',
                 title: 'Konfirmasi Koneksi Masuk',
@@ -1915,6 +2067,14 @@
                       sendWs({ type: 'connect_response', requestId: msg.requestId, accepted: false });
                       closeModal();
                       showToast('Koneksi Ditolak', `Permintaan dari ${msg.fromDevice} ditolak.`, 'fa-shield');
+                    }
+                  },
+                  {
+                    label: 'Selalu Terima', icon: 'fa-shield', variant: 'btn-outline',
+                    onClick: () => {
+                      trustDevice(msg.fromKey);
+                      sendWs({ type: 'connect_response', requestId: msg.requestId, accepted: true });
+                      closeModal();
                     }
                   },
                   {
